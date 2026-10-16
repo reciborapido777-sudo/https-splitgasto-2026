@@ -23,6 +23,9 @@
         .glass-panel { background:rgba(255,255,255,0.02); backdrop-filter:blur(30px); border:1px solid rgba(255,255,255,0.05); }
         .loading-spinner { width:40px; height:40px; border:3px solid rgba(19,236,214,0.2); border-top-color:#13ecd6; border-radius:50%; animation:spin .8s linear infinite; }
         @keyframes spin { to{transform:rotate(360deg)} }
+        .native-placeholder { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; }
+        .native-placeholder span.material-icons-round { font-size:72px; color:#333; }
+        .native-placeholder p { font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.2em; color:#555; text-align:center; }
     </style>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#13ecd6">
@@ -48,16 +51,20 @@
         <div class="camera-container">
             <video id="cameraVideo" autoplay playsinline muted></video>
             <canvas id="cameraCanvas"></canvas>
+    <div id="nativePlaceholder" class="native-placeholder" style="display:none">
+        <span class="material-icons-round">photo_camera</span>
+        <p>Pulsa el botón para abrir la cámara nativa</p>
+    </div>
             <div class="scan-overlay"><div class="scan-frame"><div class="scan-line"></div></div></div>
         </div>
         <div class="flex items-center justify-center gap-6 py-6">
-            <button onclick="switchCamera()" class="size-12 rounded-xl glass-panel flex items-center justify-center hover:bg-white/5 active:scale-90 transition-all">
+            <button id="switchBtn" onclick="switchCamera()" class="size-12 rounded-xl glass-panel flex items-center justify-center hover:bg-white/5 active:scale-90 transition-all">
                 <span class="material-icons-round text-zinc-400">flip_camera_ios</span>
             </button>
             <button id="captureBtn" onclick="captureAndScan()" class="shutter-btn">
                 <span class="material-icons-round text-black text-3xl">photo_camera</span>
             </button>
-            <label class="size-12 rounded-xl glass-panel flex items-center justify-center hover:bg-white/5 active:scale-90 transition-all cursor-pointer">
+            <label id="galleryLabel" onclick="handleGalleryClick(event)" class="size-12 rounded-xl glass-panel flex items-center justify-center hover:bg-white/5 active:scale-90 transition-all cursor-pointer">
                 <span class="material-icons-round text-zinc-400">attach_file</span>
                 <input type="file" accept="image/*" onchange="uploadAndScan(event)" class="hidden">
             </label>
@@ -91,54 +98,92 @@
     </div>
     
     <script>
-    let stream = null, facingMode = 'environment';
-    let lastScanData = null;
+// ─── Detección de plataforma nativa (Capacitor) ───
+const isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const NativeCamera = isNative ? window.Capacitor.Plugins.Camera : null;
 
-    async function startCamera() {
+let stream = null, facingMode = 'environment';
+let lastScanData = null;
+
+async function startCamera() {
+    if (isNative) return; // Nativo: la cámara se abre al pulsar el botón
+    try {
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode, width: { ideal: 1280 }, height: { ideal: 960 } }
+        });
+        document.getElementById('cameraVideo').srcObject = stream;
+    } catch(e) {
+        console.warn('Cámara no disponible:', e);
+        SGRouter.showToast('Cámara no disponible — usa archivo', 'warning');
+    }
+}
+
+function switchCamera() {
+    if (isNative) return;
+    facingMode = facingMode === 'environment' ? 'user' : 'environment';
+    startCamera();
+}
+
+function showView(id) {
+    ['cameraView','loadingView','resultView','errorView'].forEach(v => {
+        const el = document.getElementById(v);
+        if (el) el.style.display = (v === id) ? '' : 'none';
+    });
+}
+
+async function captureAndScan() {
+    if (isNative) {
         try {
-            if (stream) stream.getTracks().forEach(t => t.stop());
-            stream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode, width: { ideal: 1280 }, height: { ideal: 960 } }
+            const photo = await NativeCamera.getPhoto({
+                quality: 90, allowEditing: false,
+                resultType: 'base64', source: 'CAMERA',
+                direction: facingMode === 'environment' ? 'REAR' : 'FRONT',
+                saveToGallery: false
             });
-            document.getElementById('cameraVideo').srcObject = stream;
+            if (photo && photo.base64String) await scanTicket(photo.base64String);
         } catch(e) {
-            console.warn('Cámara no disponible:', e);
-            SGRouter.showToast('Cámara no disponible — usa archivo', 'warning');
+            if (e && e.message && !e.message.includes('cancel'))
+                SGRouter.showToast('Error al abrir la cámara', 'error');
         }
+        return;
     }
+    const v = document.getElementById('cameraVideo');
+    const c = document.getElementById('cameraCanvas');
+    c.width = v.videoWidth || 640;
+    c.height = v.videoHeight || 480;
+    c.getContext('2d').drawImage(v, 0, 0);
+    await scanTicket(c.toDataURL('image/jpeg', 0.8).split(',')[1]);
+}
 
-    function switchCamera() {
-        facingMode = facingMode === 'environment' ? 'user' : 'environment';
-        startCamera();
-    }
+function handleGalleryClick(e) {
+    if (isNative) { e.preventDefault(); e.stopPropagation(); uploadAndScan(null); }
+}
 
-    function showView(id) {
-        ['cameraView','loadingView','resultView','errorView'].forEach(v => {
-            const el = document.getElementById(v);
-            if (el) el.style.display = (v === id) ? '' : 'none';
-        });
+async function uploadAndScan(e) {
+    if (isNative) {
+        try {
+            const photo = await NativeCamera.getPhoto({
+                quality: 90, allowEditing: false,
+                resultType: 'base64', source: 'PHOTOS'
+            });
+            if (photo && photo.base64String) await scanTicket(photo.base64String);
+        } catch(err) {
+            if (err && err.message && !err.message.includes('cancel'))
+                SGRouter.showToast('Error al seleccionar imagen', 'error');
+        }
+        return;
     }
-
-    async function captureAndScan() {
-        const v = document.getElementById('cameraVideo');
-        const c = document.getElementById('cameraCanvas');
-        c.width  = v.videoWidth  || 640;
-        c.height = v.videoHeight || 480;
-        c.getContext('2d').drawImage(v, 0, 0);
-        await scanTicket(c.toDataURL('image/jpeg', 0.8).split(',')[1]);
-    }
-
-    async function uploadAndScan(e) {
-        const f = e.target.files[0];
-        if (!f) return;
-        const b = await new Promise((resolve, reject) => {
-            const rd = new FileReader();
-            rd.onload  = () => resolve(rd.result.split(',')[1]);
-            rd.onerror = reject;
-            rd.readAsDataURL(f);
-        });
-        await scanTicket(b);
-    }
+    const f = e.target.files[0];
+    if (!f) return;
+    const b = await new Promise((resolve, reject) => {
+        const rd = new FileReader();
+        rd.onload = () => resolve(rd.result.split(',')[1]);
+        rd.onerror = reject;
+        rd.readAsDataURL(f);
+    });
+    await scanTicket(b);
+}
 
     async function scanTicket(b64) {
         showView('loadingView');
@@ -294,14 +339,18 @@
     }
 
     window.addEventListener('DOMContentLoaded', () => {
-        if (!SGAuth.isLoggedIn()) {
-            SGRouter.showToast('Inicia sesión para usar el escáner', 'error');
-            // PARCHEADO: Corrección de inconsistencia de enrutamiento (I8)
-            setTimeout(() => SGRouter.navigate('auth'), 1500);
-        } else {
-            startCamera();
-        }
-    });
+    if (isNative) {
+        document.getElementById('cameraVideo').style.display = 'none';
+        document.getElementById('nativePlaceholder').style.display = 'flex';
+        document.getElementById('switchBtn').style.visibility = 'hidden';
+    }
+    if (!SGAuth.isLoggedIn()) {
+        SGRouter.showToast('Inicia sesión para usar el escáner', 'error');
+        setTimeout(() => SGRouter.navigate('auth'), 1500);
+    } else {
+        startCamera();
+    }
+});
     </script>
     <script>
     if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});r.addEventListener('updatefound',()=>{const s=r.installing;if(!s)return;s.addEventListener('statechange',()=>{if(s.state==='installed'&&navigator.serviceWorker.controller)s.postMessage({type:'SKIP_WAITING'});});});}).catch(e=>console.warn('[SW] Failed:',e));let ref=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!ref){ref=true;window.location.reload();}});});}
