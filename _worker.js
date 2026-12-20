@@ -23,8 +23,11 @@ export default {
         const path = url.pathname;
 
         if (path.startsWith('/api/')) {
-            const rateLimitResult = await checkRateLimit(request, env);
-            if (rateLimitResult) return rateLimitResult;
+            // El webhook de Stripe ya se autentica por firma HMAC y no debe chocar con el límite por IP
+            if (path !== '/api/payments/webhook') {
+                const rateLimitResult = await checkRateLimit(request, env);
+                if (rateLimitResult) return rateLimitResult;
+            }
             return handleAPI(request, env, ctx, path);
         }
 
@@ -53,16 +56,28 @@ export default {
     },
 
     async email(message, env, ctx) {
-        try {
-            await message.forward("reciborapido777@gmail.com");
-            console.log("[Email] Reenviado a Gmail");
-        } catch (err) {
-            console.error("[Email] Error reenviando:", err);
+        const autoSubmitted = (message.headers.get("auto-submitted") || "").toLowerCase();
+        const precedence = (message.headers.get("precedence") || "").toLowerCase();
+        const fromAddress = String(message.from || "").toLowerCase();
+        const isAutomated = (autoSubmitted && autoSubmitted !== "no") ||
+            ["bulk", "list", "junk"].includes(precedence) ||
+            /^(mailer-daemon|postmaster|noreply|no-reply)@/.test(fromAddress);
+
+        if (!isAutomated) {
+            try {
+                await message.forward("reciborapido777@gmail.com");
+                console.log("[Email] Reenviado a Gmail");
+            } catch (err) {
+                console.error("[Email] Error reenviando:", err);
+            }
+        } else {
+            console.log("[Email] Mensaje automático: no se reenvía");
         }
 
         try {
+            if (isAutomated) return;
             const subject = message.headers.get("subject") || "Soporte SplitGasto";
-        
+
             const emailRes = await fetch('https://api.resend.com/emails', {
                 method: 'POST',
                 headers: {
@@ -79,7 +94,7 @@ export default {
                                 <h1 style="color:#13ecd6;font-size:24px;margin:0">¡Mensaje recibido! 🎉</h1>
                             </div>
                             <p style="color:#aaa;font-size:15px;line-height:1.6">
-                                Hemos recibido tu mensaje en SplitGasto. Nuestro equipo lo revisará 
+                                Hemos recibido tu mensaje en SplitGasto. Nuestro equipo lo revisará
                                 y te responderá en menos de 24 horas.
                             </p>
                             <div style="margin:30px 0;padding:20px;background:rgba(19,236,214,0.05);border-radius:12px;border:1px solid rgba(19,236,214,0.1)">
@@ -97,12 +112,12 @@ export default {
                     text: "Hemos recibido tu mensaje en SplitGasto. Te responderemos en menos de 24 horas. Si es urgente, usa el chat en vivo desde la app. — Equipo SplitGasto"
                 }),
             });
-        
+
             if (!emailRes.ok) {
                 const errData = await emailRes.json().catch(() => ({}));
                 throw new Error(`Resend HTTP ${emailRes.status}: ${errData.message || ''}`);
             }
-        
+
             console.log("[Email] Auto-respuesta enviada a:", message.from);
         } catch (err) {
             console.error("[Email] Error auto-respuesta:", err);
@@ -110,8 +125,10 @@ export default {
     },
 
     async scheduled(event, env, ctx) {
-        ctx.waitUntil(refreshGooglePlayToken(env));
-        ctx.waitUntil(processRecurringExpenses(env));
+        // Cada cron hace solo su tarea: evita que los dos coincidan a las 06:00 y dupliquen recurrentes
+        const cron = event && event.cron;
+        if (!cron || cron === '*/30 * * * *') ctx.waitUntil(refreshGooglePlayToken(env));
+        if (!cron || cron === '0 6 * * *') ctx.waitUntil(processRecurringExpenses(env));
     },
 
    };
@@ -122,24 +139,18 @@ export default {
 async function checkRateLimit(request, env) {
     if (!env.SPLITGASTO_RATE_LIMITER) return null;
 
-    // FIX GOOGLE PLAY: Rate limit por userId si está autenticado, por IP si no
+    // Rate limit por userId solo si el JWT es válido; si no, por IP (no se puede falsear el cubo)
     let key = null;
     const authHeader = request.headers.get('Authorization') || '';
     if (authHeader.startsWith('Bearer ')) {
-        // Extraer userId del JWT sin verificar firma completa (solo payload)
         try {
-            const payloadB64 = authHeader.substring(7).split('.')[1];
-            if (payloadB64) {
-                const padded = payloadB64.replace(/-/g, '+').replace(/_/g, '/');
-                const pad = padded.length % 4;
-                const payload = JSON.parse(atob(pad ? padded + '='.repeat(4 - pad) : padded));
-                if (payload.userId) key = `user:${payload.userId}`;
-            }
+            const verified = await verifyJWT(authHeader.substring(7), env);
+            if (verified && verified.userId) key = `user:${verified.userId}`;
         } catch { /* fallback a IP */ }
     }
-    
+
     if (!key) {
-        key = request.headers.get('CF-Connecting-IP') || 'unknown';
+        key = `ip:${request.headers.get('CF-Connecting-IP') || 'unknown'}`;
     }
 
     try {
@@ -163,20 +174,9 @@ async function checkRateLimit(request, env) {
 async function handleAPI(request, env, ctx, path) {
     const method = request.method;
     if (method === 'OPTIONS') return corsResponse(request);
-    
+
     if (path === '/api/health') {
-        return jsonResponse({
-            status: 'ok',
-            app: env.APP_NAME ?? 'SplitGasto 2026',
-            version: env.APP_VERSION ?? '4.31',
-            env: env.APP_ENV ?? 'production',
-            timestamp: new Date().toISOString(),
-            ai_available: !!env.AI,
-            r2_available: !!env.SPLITGASTO_BUCKET,
-            d1_available: !!env.SPLITGASTO_DB,
-            kv_available: !!env.SPLITGASTO_CACHE,
-            ratelimit_available: !!env.SPLITGASTO_RATE_LIMITER,
-        }, 200, request);
+        return jsonResponse({ status: 'ok', ok: true }, 200, request);
     }
 
     if (path.startsWith('/api/membership/')) return handleMembership(request, env, path);
@@ -189,7 +189,7 @@ async function handleAPI(request, env, ctx, path) {
     if (path.startsWith('/api/ai/')) return handleAI(request, env, path);
     if (path.startsWith('/api/storage/')) return handleStorage(request, env, path);
     if (path.startsWith('/api/db/')) return handleDatabase(request, env, path);
-       
+
     return jsonResponse({ error: 'Endpoint no encontrado', path }, 404, request);
 }
 
@@ -243,6 +243,24 @@ function isValidAmount(cents, maxCents = 99999999) {
     return typeof cents === 'number' && !isNaN(cents) && cents > 0 && cents <= maxCents;
 }
 
+// Reparte un total en centavos sin pérdidas: el resto (1-2 céntimos) va a los primeros
+function splitCentsEvenly(totalCents, count) {
+    const n = Math.max(1, count | 0);
+    const base = Math.floor(totalCents / n);
+    let remainder = totalCents - base * n;
+    const parts = [];
+    for (let i = 0; i < n; i++) {
+        parts.push(remainder > 0 ? (remainder--, base + 1) : base);
+    }
+    return parts;
+}
+
+function equalShareCentsForMembers(memberList, totalCents) {
+    const sorted = [...memberList].sort((a, b) => String(a.user_id).localeCompare(String(b.user_id)));
+    const parts = splitCentsEvenly(totalCents, sorted.length);
+    return sorted.map((m, i) => ({ userId: m.user_id, cents: parts[i] }));
+}
+
 // ═══════════════════════════════════════════════════════════════════════
 // Password Hashing & Verification — Anti-Timing Attacks con Web Crypto API
 // ═══════════════════════════════════════════════════════════════════════
@@ -273,7 +291,7 @@ async function verifyPassword(password, storedHash) {
             { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256
         );
         const computedB64 = btoa(String.fromCharCode(...new Uint8Array(bits)));
-        
+
         const a = enc.encode(computedB64);
         const b = enc.encode(hashB64);
         if (a.length !== b.length) return false;
@@ -337,11 +355,11 @@ async function verifyJWT(token, env) {
         const valid = await crypto.subtle.verify('HMAC', key, sig, enc.encode(`${parts[0]}.${parts[1]}`));
         if (!valid) return null;
         const payload = JSON.parse(b64UrlDecode(parts[1]));
-        
+
         // PARCHE 4: Validación de expiración y revocación perimetral
         if (payload.exp < Date.now() / 1000) return null;
         if (await isTokenRevoked(env, payload)) return null;
-        
+
         return payload;
     } catch { return null; }
 }
@@ -410,7 +428,7 @@ async function handleAuth(request, env, path) {
     const clientIP = request.headers.get('CF-Connecting-IP') || 'unknown';
     const authLimitKey = `ratelimit:auth:${clientIP}`;
     const isBruteForceRoute = (path === '/api/auth/login' || path === '/api/auth/register');
-    
+
     if (isBruteForceRoute && env.SPLITGASTO_CACHE) {
         const attempts = parseInt(await env.SPLITGASTO_CACHE.get(authLimitKey) || '0', 10);
         if (attempts >= 5) {
@@ -425,7 +443,7 @@ async function handleAuth(request, env, path) {
         const { name, email, password } = body;
         if (!name || !email || !password) return jsonResponse({ error: 'Campos "name", "email", "password" requeridos' }, 400, request);
         if (!isValidEmail(email)) return jsonResponse({ error: 'Email inválido' }, 400, request);
-        if (password.length < 6) return jsonResponse({ error: 'Contraseña mínimo 6 caracteres' }, 400, request);
+        if (password.length < 8) return jsonResponse({ error: 'Contraseña mínimo 8 caracteres' }, 400, request);
         if (password.length > 128) return jsonResponse({ error: 'Contraseña máximo 128 caracteres' }, 400, request);
         if (typeof name !== 'string' || name.trim().length === 0) return jsonResponse({ error: 'El nombre no puede estar vacío' }, 400, request);
 
@@ -466,9 +484,13 @@ async function handleAuth(request, env, path) {
         const user = await env.SPLITGASTO_DB.prepare(
             'SELECT id, name, email, password_hash, avatar_url FROM users WHERE LOWER(email) = ?'
         ).bind(normalizedEmail).first();
-        if (!user) return jsonResponse({ error: 'Email o contraseña incorrectos' }, 401, request);
+        if (!user) {
+            // Mismo coste de verificación que con un usuario existente (evita distinguir cuentas por tiempo)
+            await verifyPassword(password, 'ElfImbZIgRx2qxR5WVOU6w==:mMAoHizEk0r1A0sDK7eTV9qehJ9+pz9+piba1AgpYZk=');
+            return jsonResponse({ error: 'Email o contraseña incorrectos' }, 401, request);
+        }
 
-        if (!user.password_hash) return jsonResponse({ error: 'Cuenta sin contraseña. Usa recuperación.' }, 401, request);
+        if (!user.password_hash) return jsonResponse({ error: 'Email o contraseña incorrectos' }, 401, request);
         const validPassword = await verifyPassword(password, user.password_hash);
         if (!validPassword) {
             // Incrementar rate limit SOLO en fallo
@@ -478,7 +500,7 @@ async function handleAuth(request, env, path) {
             }
             return jsonResponse({ error: 'Email o contraseña incorrectos' }, 401, request);
         }
-        
+
         // Login exitoso: opcionalmente resetear contador de fallos
         if (env.SPLITGASTO_CACHE) {
             await env.SPLITGASTO_CACHE.delete(authLimitKey);
@@ -492,6 +514,13 @@ async function handleAuth(request, env, path) {
 
         const token = await signJWT({ userId: user.id, email: normalizedEmail }, env);
         return jsonResponse({ success: true, token, user: { id: user.id, name: user.name, email: normalizedEmail } }, 200, request);
+    }
+
+    if (path === '/api/auth/logout' && method === 'POST') {
+        const { error, user: logoutUser } = await requireAuth(request, env);
+        if (error) return error;
+        await revokeUserTokens(env, logoutUser.userId);
+        return jsonResponse({ success: true, message: 'Sesión cerrada' }, 200, request);
     }
 
     if (path === '/api/auth/me' && method === 'GET') {
@@ -513,7 +542,7 @@ async function handleAuth(request, env, path) {
         try { body = await request.json(); } catch { return jsonResponse({ error: 'Body JSON inválido' }, 400, request); }
         const { currentPassword, newPassword } = body;
         if (!currentPassword || !newPassword) return jsonResponse({ error: 'Campos "currentPassword" y "newPassword" requeridos' }, 400, request);
-        if (newPassword.length < 6) return jsonResponse({ error: 'Nueva contraseña mínimo 6 caracteres' }, 400, request);
+        if (newPassword.length < 8) return jsonResponse({ error: 'Nueva contraseña mínimo 8 caracteres' }, 400, request);
         if (newPassword.length > 128) return jsonResponse({ error: 'Contraseña máximo 128 caracteres' }, 400, request);
 
         const user = await env.SPLITGASTO_DB.prepare(
@@ -555,6 +584,7 @@ async function handleAuth(request, env, path) {
             JSON.stringify({ codeHash, email: normalizedForgotEmail, createdAt: Date.now() }),
             { expirationTtl: 900 }
         );
+        try { await env.SPLITGASTO_CACHE.delete(`recovery_attempts:${user.id}`); } catch {}
 
         try {
             const emailRes = await fetch('https://api.resend.com/emails', {
@@ -574,12 +604,12 @@ async function handleAuth(request, env, path) {
         } catch (emailErr) {
             console.error('Error enviando email:', emailErr.message);
             await env.SPLITGASTO_CACHE.delete(`recovery:${user.id}`);
-            return jsonResponse({ 
-                success: false, 
-                error: "No se pudo enviar el email de recuperación. Intenta más tarde o contacta soporte." 
+            return jsonResponse({
+                success: false,
+                error: "No se pudo enviar el email de recuperación. Intenta más tarde o contacta soporte."
             }, 503, request);
         }
- 
+
         return jsonResponse({ success: true, message: 'Si el email existe, recibirás un código' }, 200, request);
     }
 
@@ -588,7 +618,7 @@ async function handleAuth(request, env, path) {
         try { body = await request.json(); } catch { return jsonResponse({ error: 'Body JSON inválido' }, 400, request); }
         const { userId, code, newPassword } = body;
         if (!userId || !code || !newPassword) return jsonResponse({ error: 'Campos "userId", "code", "newPassword" requeridos' }, 400, request);
-        if (newPassword.length < 6) return jsonResponse({ error: 'Contraseña mínimo 6 caracteres' }, 400, request);
+        if (newPassword.length < 8) return jsonResponse({ error: 'Contraseña mínimo 8 caracteres' }, 400, request);
         if (newPassword.length > 128) return jsonResponse({ error: 'Contraseña máximo 128 caracteres' }, 400, request);
 
         if (!env.SPLITGASTO_CACHE) return jsonResponse({ error: 'Sistema de recuperación no disponible' }, 503, request);
@@ -606,13 +636,31 @@ async function handleAuth(request, env, path) {
         const stored = await env.SPLITGASTO_CACHE.get(`recovery:${resolvedUserId}`, 'json');
         if (!stored) return jsonResponse({ error: 'Código expirado o inválido' }, 400, request);
 
+        // Límite de intentos por usuario/código: 5 fallos invalidan el código
+        const attemptsKey = `recovery_attempts:${resolvedUserId}`;
+        const attempts = parseInt(await env.SPLITGASTO_CACHE.get(attemptsKey) || '0', 10);
+        if (attempts >= 5) {
+            await env.SPLITGASTO_CACHE.delete(`recovery:${resolvedUserId}`);
+            await env.SPLITGASTO_CACHE.delete(attemptsKey);
+            return jsonResponse({ error: 'Demasiados intentos. Solicita un código nuevo.' }, 429, request);
+        }
+
         const targetUser = await env.SPLITGASTO_DB.prepare(
             'SELECT id FROM users WHERE id = ? AND LOWER(email) = ?'
         ).bind(resolvedUserId, stored.email?.toLowerCase()).first();
         if (!targetUser) return jsonResponse({ error: 'Código inválido para este usuario' }, 400, request);
 
         const validCode = await verifyRecoveryCode(code, stored.codeHash, env);
-        if (!validCode) return jsonResponse({ error: 'Código incorrecto' }, 400, request);
+        if (!validCode) {
+            const nextAttempts = attempts + 1;
+            if (nextAttempts >= 5) {
+                await env.SPLITGASTO_CACHE.delete(`recovery:${resolvedUserId}`);
+                await env.SPLITGASTO_CACHE.delete(attemptsKey);
+                return jsonResponse({ error: 'Demasiados intentos. Solicita un código nuevo.' }, 429, request);
+            }
+            await env.SPLITGASTO_CACHE.put(attemptsKey, String(nextAttempts), { expirationTtl: 900 });
+            return jsonResponse({ error: 'Código incorrecto' }, 400, request);
+        }
 
         if (stored.createdAt && Date.now() - stored.createdAt > 900000) {
             await env.SPLITGASTO_CACHE.delete(`recovery:${resolvedUserId}`);
@@ -625,6 +673,7 @@ async function handleAuth(request, env, path) {
         ).bind(hashedPassword, resolvedUserId).run();
 
         await env.SPLITGASTO_CACHE.delete(`recovery:${resolvedUserId}`);
+        await env.SPLITGASTO_CACHE.delete(`recovery_attempts:${resolvedUserId}`);
 
         // PARCHE 4: Revocar tokens activos tras reajuste por recuperación exitosa
         await revokeUserTokens(env, resolvedUserId);
@@ -651,6 +700,14 @@ async function handleAI(request, env, path) {
 
     const { error: authError, user: authUser } = await requireAuth(request, env);
     if (authError) return authError;
+
+    // La IA es una función premium: se comprueba la membresía en servidor
+    if (!env.SPLITGASTO_DB) return jsonResponse({ error: 'D1 no disponible' }, 503, request);
+    const aiMembership = await getMembershipStatus(env, authUser.userId);
+    if (!aiMembership || !aiMembership.hasAccess) {
+        return jsonResponse({ error: 'Necesitas una membresía activa para usar la IA' }, 403, request);
+    }
+
     let body = {};
     if (path !== '/api/ai/scan-ticket-upload') {
         try { body = await request.json(); } catch { return jsonResponse({ error: 'Body JSON inválido' }, 400, request); }
@@ -662,14 +719,17 @@ async function handleAI(request, env, path) {
     if (path === '/api/ai/chat') {
         const userMessage = body.message || body.prompt || '';
         if (!userMessage) return jsonResponse({ error: 'Campo "message" requerido' }, 400, request);
+        if (typeof userMessage !== 'string' || userMessage.length > 4000) {
+            return jsonResponse({ error: 'El mensaje es demasiado largo (máx 4000 caracteres)' }, 413, request);
+        }
 
         // PARCHE 1: Clave de aislamiento vinculada estrictamente al ID de la sesión autenticada
         const cacheKey = `ai:chat:${authUser.userId}:${await hashString(userMessage)}`;
         const cached = await getCached(env, cacheKey);
         if (cached) return jsonResponse({ ...cached, cached: true }, 200, request);
 
-        const systemPrompt = body.system ||
-            'Eres un asistente financiero integrado en SplitGasto 2026. ' +
+        // El prompt de sistema y los límites los fija el servidor (se ignoran body.system / body.max_tokens)
+        const systemPrompt = 'Eres un asistente financiero integrado en SplitGasto 2026. ' +
             'Ayudas a dividir gastos, gestionar deudas y entender finanzas. ' +
             'Responde siempre en español, clara y concisamente.';
 
@@ -679,8 +739,8 @@ async function handleAI(request, env, path) {
                     { role: 'system', content: systemPrompt },
                     { role: 'user', content: userMessage },
                 ],
-                max_tokens: body.max_tokens ?? 512,
-                temperature: body.temperature ?? 0.7,
+                max_tokens: 512,
+                temperature: 0.7,
             }, gatewayOpts);
             const response = { success: true, response: result.response, model: '@cf/meta/llama-3.1-8b-instruct' };
             await setCache(env, cacheKey, response, 600);
@@ -693,6 +753,9 @@ async function handleAI(request, env, path) {
     if (path === '/api/ai/classify') {
         const expense = body.expense || '';
         if (!expense) return jsonResponse({ error: 'Campo "expense" requerido' }, 400, request);
+        if (typeof expense !== 'string' || expense.length > 2000) {
+            return jsonResponse({ error: 'Texto demasiado largo (máx 2000 caracteres)' }, 413, request);
+        }
 
         // PARCHE 1: Aislamiento estricto de clasificación por ID de usuario
         const cacheKey = `ai:classify:${authUser.userId}:${await hashString(expense)}`;
@@ -733,6 +796,9 @@ async function handleAI(request, env, path) {
     if (path === '/api/ai/scan-ticket') {
         const { image } = body;
         if (!image) return jsonResponse({ error: 'Campo "image" (base64) requerido' }, 400, request);
+        if (typeof image !== 'string' || image.length > 14 * 1024 * 1024) {
+            return jsonResponse({ error: 'Imagen base64 demasiado grande (máx ~10MB)' }, 413, request);
+        }
         try {
             const result = await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', {
                 messages: [
@@ -774,6 +840,9 @@ async function handleAI(request, env, path) {
         const data = body.data || body.expenses || '';
         if (!data) return jsonResponse({ error: 'Campo "data" requerido' }, 400, request);
         const prompt = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+        if (prompt.length > 20000) {
+            return jsonResponse({ error: 'Datos demasiado grandes para el resumen (máx 20000 caracteres)' }, 413, request);
+        }
         try {
             const result = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
                 messages: [
@@ -876,7 +945,7 @@ async function handleStorage(request, env, path) {
         const key = decodeURIComponent(path.replace('/api/storage/delete/', ''));
         return handleStorageDelete(request, env, key, authUser);
     }
-    if (path === '/api/storage/list' && method === 'GET') return handleStorageList(request, env, authUser);    
+    if (path === '/api/storage/list' && method === 'GET') return handleStorageList(request, env, authUser);
         return jsonResponse({ error: 'Ruta de storage no encontrada', path }, 404, request);
 }
 
@@ -897,28 +966,47 @@ async function handleStorageUpload(request, env, authUser) {
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             ];
             if (!allowedTypes.includes(file.type)) return jsonResponse({ error: `Tipo no permitido: ${file.type}` }, 415, request);
-            
+
             const safeFolder = String(folder).replace(/[^a-zA-Z0-9_-]/g, '_');
+            if (safeFolder === 'avatars' && !AVATAR_CONTENT_TYPES.includes(file.type)) {
+                return jsonResponse({ error: 'El avatar debe ser una imagen JPEG, PNG, WebP o GIF' }, 415, request);
+            }
             const timestamp = Date.now();
             const sanitizedName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
             const key = `usuarios/${authUser.userId}/${safeFolder}/${timestamp}-${sanitizedName}`;
             await env.SPLITGASTO_BUCKET.put(key, file.stream(), {
                 httpMetadata: { contentType: file.type },
-                customMetadata: { userId: authUser.userId, originalName: file.name, uploadedAt: new Date().toISOString() },
+                customMetadata: {
+                    userId: authUser.userId, originalName: file.name, uploadedAt: new Date().toISOString(),
+                    type: safeFolder === 'avatars' ? 'avatar' : 'file',
+                },
             });
-            return jsonResponse({ success: true, key, size: file.size, type: file.type, message: 'Archivo subido' }, 201, request);      
+            return jsonResponse({ success: true, key, size: file.size, type: file.type, message: 'Archivo subido' }, 201, request);
         } else {
             const body = await request.json();
             const { data, filename, folder, mimeType } = body;
             if (!data || !filename) return jsonResponse({ error: 'Campos "data" y "filename" requeridos' }, 400, request);
-            
+
             const MAX_BASE64_SIZE = 14 * 1024 * 1024;
             if (typeof data === 'string' && data.length > MAX_BASE64_SIZE) {
                 return jsonResponse({ error: 'Datos base64 exceden tamaño máximo (~10MB)' }, 413, request);
             }
-            
+
+            const allowedTypes = [
+                'image/jpeg', 'image/png', 'image/gif', 'image/webp',
+                'application/pdf', 'text/plain', 'text/csv',
+                'application/vnd.ms-excel',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ];
+            const safeMime = String(mimeType || 'application/octet-stream').toLowerCase();
+            if (!allowedTypes.includes(safeMime)) {
+                return jsonResponse({ error: `Tipo no permitido: ${safeMime}` }, 415, request);
+            }
             const fld = folder || 'general';
             const safeFolder = String(fld).replace(/[^a-zA-Z0-9_-]/g, '_');
+            if (safeFolder === 'avatars' && !AVATAR_CONTENT_TYPES.includes(safeMime)) {
+                return jsonResponse({ error: 'El avatar debe ser una imagen JPEG, PNG, WebP o GIF' }, 415, request);
+            }
             const timestamp = Date.now();
             const sanitizedName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
             const key = `usuarios/${authUser.userId}/${safeFolder}/${timestamp}-${sanitizedName}`;
@@ -926,10 +1014,13 @@ async function handleStorageUpload(request, env, authUser) {
             const bytes = new Uint8Array(binaryString.length);
             for (let i = 0; i < binaryString.length; i++) bytes[i] = binaryString.charCodeAt(i);
             await env.SPLITGASTO_BUCKET.put(key, bytes, {
-                httpMetadata: { contentType: mimeType || 'application/octet-stream' },
-                customMetadata: { userId: authUser.userId, originalName: filename, uploadedAt: new Date().toISOString() },
+                httpMetadata: { contentType: safeMime },
+                customMetadata: {
+                    userId: authUser.userId, originalName: filename, uploadedAt: new Date().toISOString(),
+                    type: safeFolder === 'avatars' ? 'avatar' : 'file',
+                },
             });
-            return jsonResponse({ success: true, key, message: 'Archivo subido' }, 201, request); 
+            return jsonResponse({ success: true, key, message: 'Archivo subido' }, 201, request);
         }
     } catch (err) {
         return jsonResponse({ error: 'Error subiendo archivo', detail: err.message }, 500, request);
@@ -955,11 +1046,11 @@ async function handleStorageDownload(request, env, key, authUser) {
         const headers = new Headers();
         object.writeHttpMetadata(headers);
         headers.set('Content-Type', object.httpMetadata?.contentType || 'application/octet-stream');
-        
+
         const rawName = key.split('/').pop() || 'download';
         const safeFilename = rawName.replace(/["\\]/g, '_');
         headers.set('Content-Disposition', `attachment; filename="${safeFilename}"`);
-        
+
         headers.set('Cache-Control', 'private, max-age=3600');
         setSecurityHeaders(headers);
         return new Response(object.body, { headers });
@@ -981,7 +1072,7 @@ async function handleSignedUrl(request, env, key, authUser) {
                 return jsonResponse({ error: 'Acceso denegado' }, 403, request);
             }
         }
-        
+
         const downloadPath = `/api/storage/download/${encodeURIComponent(key)}`;
         const url = new URL(request.url);
         const downloadUrl = `${url.origin}${downloadPath}`;
@@ -1046,17 +1137,30 @@ async function handleStorageList(request, env, authUser) {
     }
 }
 
+const AVATAR_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
 async function handlePublicAvatar(request, env, key) {
     try {
-        if (!key.startsWith('usuarios/')) {
+        // Solo se sirven avatares: usuarios/<id>/avatars/<archivo>, subidos por ese mismo usuario
+        const match = /^usuarios\/([A-Za-z0-9_-]+)\/avatars\/[A-Za-z0-9._-]+$/.exec(key);
+        if (!match) {
             return new Response('Forbidden', { status: 403 });
         }
+        const ownerId = match[1];
         const object = await env.SPLITGASTO_BUCKET.get(key);
         if (!object) return new Response('Not found', { status: 404 });
+        const meta = object.customMetadata || {};
+        const ct = (object.httpMetadata?.contentType || '').toLowerCase();
+        const isAvatarMeta = meta.type === 'avatar' || (meta.type === undefined && typeof meta.userId === 'string');
+        if (!isAvatarMeta || meta.userId !== ownerId || !AVATAR_CONTENT_TYPES.includes(ct)) {
+            return new Response('Forbidden', { status: 403 });
+        }
         const headers = new Headers();
-        object.writeHttpMetadata(headers);
-        headers.set('Content-Type', object.httpMetadata?.contentType || 'image/jpeg');
+        headers.set('Content-Type', ct);
+        headers.set('Content-Disposition', 'inline');
+        headers.set('X-Content-Type-Options', 'nosniff');
         headers.set('Cache-Control', 'public, max-age=3600');
+        setSecurityHeaders(headers);
         return new Response(object.body, { headers });
     } catch {
         return new Response('Error', { status: 500 });
@@ -1131,9 +1235,8 @@ async function handleBalances(request, env) {
         if (balances[paidBy] !== undefined) balances[paidBy] += amount;
 
         if (splitType === 'equal') {
-            const share = Math.round((amount / memberCount) * 100) / 100;
-            members.forEach(m => {
-                if (balances[m.user_id] !== undefined) balances[m.user_id] -= share;
+            equalShareCentsForMembers(members, Math.round(amount * 100)).forEach(part => {
+                if (balances[part.userId] !== undefined) balances[part.userId] -= part.cents / 100;
             });
         } else if (splitType === 'exact') {
             const splits = splitsByExpense[e.id];
@@ -1144,9 +1247,8 @@ async function handleBalances(request, env) {
                     }
                 });
             } else {
-                const share = Math.round((amount / memberCount) * 100) / 100;
-                members.forEach(m => {
-                    if (balances[m.user_id] !== undefined) balances[m.user_id] -= share;
+                equalShareCentsForMembers(members, Math.round(amount * 100)).forEach(part => {
+                    if (balances[part.userId] !== undefined) balances[part.userId] -= part.cents / 100;
                 });
             }
         } else if (splitType === 'percentage') {
@@ -1158,9 +1260,8 @@ async function handleBalances(request, env) {
                     }
                 });
             } else {
-                const share = Math.round((amount / memberCount) * 100) / 100;
-                members.forEach(m => {
-                    if (balances[m.user_id] !== undefined) balances[m.user_id] -= share;
+                equalShareCentsForMembers(members, Math.round(amount * 100)).forEach(part => {
+                    if (balances[part.userId] !== undefined) balances[part.userId] -= part.cents / 100;
                 });
             }
         } else if (splitType === 'shares') {
@@ -1174,15 +1275,13 @@ async function handleBalances(request, env) {
                         }
                     });
                 } else {
-                    const share = Math.round((amount / memberCount) * 100) / 100;
-                    members.forEach(m => {
-                        if (balances[m.user_id] !== undefined) balances[m.user_id] -= share;
+                    equalShareCentsForMembers(members, Math.round(amount * 100)).forEach(part => {
+                        if (balances[part.userId] !== undefined) balances[part.userId] -= part.cents / 100;
                     });
                 }
             } else {
-                const share = Math.round((amount / memberCount) * 100) / 100;
-                members.forEach(m => {
-                    if (balances[m.user_id] !== undefined) balances[m.user_id] -= share;
+                equalShareCentsForMembers(members, Math.round(amount * 100)).forEach(part => {
+                    if (balances[part.userId] !== undefined) balances[part.userId] -= part.cents / 100;
                 });
             }
         }
@@ -1239,18 +1338,25 @@ async function handleBalances(request, env) {
 // ═══════════════════════════════════════════════════════════════════════
 // D1 Database — Base de datos con autenticación
 // ═══════════════════════════════════════════════════════════════════════
-async function getEffectiveCreator(env, groupId) {
-    const grp = await env.SPLITGASTO_DB.prepare(
-        'SELECT created_by FROM groups WHERE id = ?'
-    ).bind(groupId).first();
-    
-    if (grp?.created_by) return grp.created_by;
-    
-    const firstAdmin = await env.SPLITGASTO_DB.prepare(
-        "SELECT user_id FROM group_members WHERE group_id = ? AND role = 'admin' ORDER BY created_at ASC LIMIT 1"
-    ).bind(groupId).first();
-    
-    return firstAdmin?.user_id || null;
+const INVITE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateInviteCode() {
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    let out = '';
+    for (const b of bytes) out += INVITE_CODE_ALPHABET[b % INVITE_CODE_ALPHABET.length];
+    return 'SG-' + out;
+}
+
+async function resolveInviteCode(env, rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!/^SG-[A-Z0-9]{8}$/.test(code)) return null;
+    if (!env.SPLITGASTO_CACHE) return null;
+    const raw = await env.SPLITGASTO_CACHE.get('invite:' + code);
+    if (!raw) return null;
+    try {
+        const data = JSON.parse(raw);
+        return data && data.groupId ? { code, groupId: data.groupId } : null;
+    } catch { return null; }
 }
 
 async function handleDatabase(request, env, path) {
@@ -1263,22 +1369,56 @@ async function handleDatabase(request, env, path) {
         try { body = await request.json(); } catch { return jsonResponse({ error: 'Body JSON inválido' }, 400, request); }
     }
 
-    // PARCHE 2: Endpoint unificado y protegido de adscripción a grupos (Router Completo)
+    // Código de invitación firmado por servidor (KV, caduca en 7 días) para un grupo del que eres miembro
+    if (path === '/api/db/group-invite' && method === 'GET') {
+        const url = new URL(request.url);
+        const groupId = url.searchParams.get('groupId');
+        if (!groupId) return jsonResponse({ error: 'Parámetro "groupId" requerido' }, 400, request);
+        if (!env.SPLITGASTO_CACHE) return jsonResponse({ error: 'Servicio de invitaciones no disponible' }, 503, request);
+
+        const invMembership = await env.SPLITGASTO_DB.prepare(
+            'SELECT role FROM group_members WHERE group_id = ? AND user_id = ?'
+        ).bind(groupId, authUser.userId).first();
+        if (!invMembership) return jsonResponse({ error: 'No perteneces a este grupo' }, 403, request);
+
+        let code = '';
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const candidate = generateInviteCode();
+            const existing = await env.SPLITGASTO_CACHE.get('invite:' + candidate);
+            if (!existing) { code = candidate; break; }
+        }
+        if (!code) return jsonResponse({ error: 'No se pudo generar el código' }, 500, request);
+
+        const ttlSeconds = 7 * 24 * 3600;
+        await env.SPLITGASTO_CACHE.put(
+            'invite:' + code,
+            JSON.stringify({ groupId, createdBy: authUser.userId, createdAt: new Date().toISOString() }),
+            { expirationTtl: ttlSeconds }
+        );
+        return jsonResponse({ success: true, groupId, code, expiresInSeconds: ttlSeconds }, 200, request);
+    }
+
+    // Unirse a un grupo exige un código de invitación válido emitido por el servidor
     if (path === '/api/db/join-group' && method === 'POST') {
-        const { groupId } = body;
-        if (!groupId) return jsonResponse({ error: 'Campo "groupId" requerido' }, 400, request);
+        const { groupId, code } = body;
+        const invite = await resolveInviteCode(env, code);
+        if (!invite) return jsonResponse({ error: 'Código de invitación inválido o caducado' }, 403, request);
+        if (groupId && String(groupId) !== String(invite.groupId)) {
+            return jsonResponse({ error: 'El código no corresponde a este grupo' }, 403, request);
+        }
+        const targetGroupId = invite.groupId;
 
         const group = await env.SPLITGASTO_DB.prepare(
             'SELECT id FROM groups WHERE id = ?'
-        ).bind(groupId).first();
+        ).bind(targetGroupId).first();
         if (!group) return jsonResponse({ error: 'Grupo no encontrado' }, 404, request);
 
         await env.SPLITGASTO_DB.prepare(
             'INSERT OR IGNORE INTO group_members (group_id, user_id, role) VALUES (?, ?, ?)'
-        ).bind(groupId, authUser.userId, 'member').run();
+        ).bind(targetGroupId, authUser.userId, 'member').run();
 
         try { await env.SPLITGASTO_CACHE?.delete(`db:groups:${authUser.userId}`); } catch {}
-        try { await env.SPLITGASTO_CACHE?.delete(`db:balances:${groupId}`); } catch {}
+        try { await env.SPLITGASTO_CACHE?.delete(`db:balances:${targetGroupId}`); } catch {}
         return jsonResponse({ success: true, message: 'Unido al grupo' }, 200, request);
     }
 
@@ -1287,11 +1427,11 @@ async function handleDatabase(request, env, path) {
         const url = new URL(request.url);
         const userId = url.searchParams.get('userId') || authUser.userId;
         if (userId !== authUser.userId) return jsonResponse({ error: 'Solo puedes ver tus propios grupos' }, 403, request);
-    
+
         const cacheKey = `db:groups:${userId}`;
         const cached = await getCached(env, cacheKey);
         if (cached) return jsonResponse({ ...cached, cached: true }, 200, request);
-    
+
         const groups = await env.SPLITGASTO_DB.prepare(
             `SELECT g.*,
                 (SELECT COUNT(*) FROM group_members gm2 WHERE gm2.group_id = g.id) AS member_count
@@ -1387,10 +1527,10 @@ async function handleDatabase(request, env, path) {
         if (env.SPLITGASTO_CACHE) {
             try { await env.SPLITGASTO_CACHE.delete(`db:groups:${authUser.userId}`); } catch {}
         }
-        
+
         const ALLOWED_ROLES = ['admin', 'member'];
         const safeRole = ALLOWED_ROLES.includes(role) ? role : 'member';
-        
+
         let membership = await env.SPLITGASTO_DB.prepare(
             'SELECT role FROM group_members WHERE group_id = ? AND user_id = ?'
         ).bind(groupId, authUser.userId).first();
@@ -1412,7 +1552,7 @@ async function handleDatabase(request, env, path) {
             const hasAnyAdmin = await env.SPLITGASTO_DB.prepare(
                 "SELECT 1 FROM group_members WHERE group_id = ? AND role = 'admin' LIMIT 1"
             ).bind(groupId).first();
-            
+
             if (grp?.created_by === authUser.userId || !hasAnyAdmin) {
                 await env.SPLITGASTO_DB.prepare(
                     'UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ?'
@@ -1430,16 +1570,16 @@ async function handleDatabase(request, env, path) {
             const user = await env.SPLITGASTO_DB.prepare(
                 'SELECT id FROM users WHERE LOWER(email) = ?'
             ).bind(normalizedMemberEmail).first();
-            
+
             if (!user) {
-                return jsonResponse({ 
-                    success: false, 
-                    exists: false, 
+                return jsonResponse({
+                    success: false,
+                    exists: false,
                     email: normalizedMemberEmail,
-                    message: 'Usuario no registrado. Envía una invitación para unirse al grupo.' 
+                    message: 'Usuario no registrado. Envía una invitación para unirse al grupo.'
                 }, 200, request);
             }
-            
+
             actualMemberUserId = user.id;
         } else if (actualMemberUserId) {
             const userExists = await env.SPLITGASTO_DB.prepare(
@@ -1465,29 +1605,29 @@ async function handleDatabase(request, env, path) {
         const { name, email, avatar } = body;
         if (!name) return jsonResponse({ error: 'Campo "name" requerido' }, 400, request);
         const userId = authUser.userId;
-        
+
         // Convertir clave R2 a URL pública si es un avatar
         let avatarUrl = '';
         if (avatar && avatar.startsWith('usuarios/')) {
             avatarUrl = `${new URL(request.url).origin}/api/storage/public-avatar/${encodeURIComponent(avatar)}`;
         } else if (avatar) {
             avatarUrl = avatar;
-        } 
-        
+        }
+
         let emailToStore = undefined;
         if (email !== undefined && email !== null && email !== '') {
             emailToStore = email.toLowerCase().trim();
             if (!isValidEmail(emailToStore)) return jsonResponse({ error: 'Email inválido' }, 400, request);
-            
+
             // NUEVO: Verificar que no esté en uso por otro usuario
             const existing = await env.SPLITGASTO_DB.prepare(
                 'SELECT id FROM users WHERE LOWER(email) = ? AND id != ?'
             ).bind(emailToStore, userId).first();
             if (existing) return jsonResponse({ error: 'Este email ya está en uso por otro usuario' }, 409, request);
         }
-        
+
         if (name.length > 100) return jsonResponse({ error: 'Nombre máximo 100 caracteres' }, 400, request);
-        
+
         if (emailToStore !== undefined) {
             await env.SPLITGASTO_DB.prepare(
                 'UPDATE users SET name = ?, email = ?, avatar_url = ? WHERE id = ?'
@@ -1497,7 +1637,7 @@ async function handleDatabase(request, env, path) {
                 'UPDATE users SET name = ?, avatar_url = ? WHERE id = ?'
             ).bind(name.trim(), avatarUrl, userId).run();
         }
-        
+
         await env.SPLITGASTO_CACHE?.delete(`db:profile:${userId}`);
         return jsonResponse({ success: true, message: 'Perfil actualizado' }, 200, request);
     }
@@ -1550,7 +1690,7 @@ async function handleDatabase(request, env, path) {
         const email = url.searchParams.get('email');
         if (!email) return jsonResponse({ error: 'Parámetro "email" requerido' }, 400, request);
         const normalizedSearchEmail = email.toLowerCase().trim();
-        
+
         const sharedGroup = await env.SPLITGASTO_DB.prepare(
             `SELECT 1 FROM group_members gm1
              JOIN group_members gm2 ON gm1.group_id = gm2.group_id
@@ -1558,11 +1698,11 @@ async function handleDatabase(request, env, path) {
              WHERE gm1.user_id = ? AND LOWER(u.email) = ?
              LIMIT 1`
         ).bind(authUser.userId, normalizedSearchEmail).first();
-        
+
         if (!sharedGroup) {
             return jsonResponse({ success: false, error: 'Usuario no encontrado' }, 404, request);
         }
-        
+
         const user = await env.SPLITGASTO_DB.prepare(
             'SELECT id, name, email, avatar_url FROM users WHERE LOWER(email) = ?'
         ).bind(normalizedSearchEmail).first();
@@ -1614,56 +1754,81 @@ async function handleDatabase(request, env, path) {
         const safeCategory = ALLOWED_CATEGORIES.includes(category) ? category : 'otro';
         const ALLOWED_SPLIT_TYPES = ['equal','exact','percentage','shares'];
         const safeSplitType = ALLOWED_SPLIT_TYPES.includes(splitType) ? splitType : 'equal';
-        
+
         const membership = await env.SPLITGASTO_DB.prepare(
             'SELECT role FROM group_members WHERE group_id = ? AND user_id = ?'
         ).bind(groupId, authUser.userId).first();
         if (!membership) return jsonResponse({ error: 'No perteneces a este grupo' }, 403, request);
-        
+
         const actualPaidBy = paidBy || authUser.userId;
-        
+
         if (actualPaidBy !== authUser.userId && membership.role !== 'admin') {
             return jsonResponse({ error: 'No puedes registrar gastos a nombre de otro usuario' }, 403, request);
         }
-        
+
         if (actualPaidBy !== authUser.userId) {
             const payerMembership = await env.SPLITGASTO_DB.prepare(
                 'SELECT role FROM group_members WHERE group_id = ? AND user_id = ?'
             ).bind(groupId, actualPaidBy).first();
             if (!payerMembership) return jsonResponse({ error: 'El pagador no pertenece al grupo' }, 400, request);
         }
-        
+
         const id = crypto.randomUUID();
         const ALLOWED_CURRENCIES_EXP = ['EUR', 'USD', 'GBP', 'MXN', 'ARS', 'CLP', 'COP', 'PEN', 'BRL'];
-        const safeCurrencyExp = ALLOWED_CURRENCIES_EXP.includes(currency) ? currency : 'EUR';
-        
-        await env.SPLITGASTO_DB.prepare(
-            'INSERT INTO expenses (id, group_id, paid_by, amount, currency, category, description, split_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-        ).bind(id, groupId, actualPaidBy, parsedAmount, safeCurrencyExp, safeCategory, (description || 'Sin descripción').slice(0, 500), safeSplitType).run();
+        // La moneda del gasto es la del grupo (se ignora la enviada por el cliente si no coincide)
+        const groupRow = await env.SPLITGASTO_DB.prepare(
+            'SELECT currency FROM groups WHERE id = ?'
+        ).bind(groupId).first();
+        const safeCurrencyExp = ALLOWED_CURRENCIES_EXP.includes(groupRow?.currency) ? groupRow.currency : 'EUR';
 
-        if (safeSplitType !== 'equal' && Array.isArray(splits) && splits.length > 0) {
+        // Validar el reparto ANTES de guardar el gasto (no dejar gastos huérfanos si falla)
+        const splitRows = [];
+        if (safeSplitType !== 'equal') {
+            if (!Array.isArray(splits) || splits.length === 0) {
+                return jsonResponse({ error: 'Faltan los datos del reparto' }, 400, request);
+            }
             const groupMembers = await env.SPLITGASTO_DB.prepare(
                 'SELECT user_id FROM group_members WHERE group_id = ?'
             ).bind(groupId).all();
             const memberIds = new Set((groupMembers.results || []).map(m => m.user_id));
-            
-            const splitInserts = [];
+            let sumCents = 0;
+            let sumUnits = 0;
+            const seen = new Set();
             for (const s of splits) {
                 const uid = s.userId || s.user_id;
                 const share = parseFloat(s.shareAmount ?? s.share_amount ?? s.amount);
-                if (!uid || isNaN(share) || share < 0) continue;
+                if (!uid || isNaN(share) || share < 0) {
+                    return jsonResponse({ error: 'Reparto inválido' }, 400, request);
+                }
                 if (!memberIds.has(uid)) {
                     return jsonResponse({ error: `El usuario ${uid} no pertenece al grupo` }, 400, request);
                 }
-                splitInserts.push(
-                    env.SPLITGASTO_DB.prepare(
-                        'INSERT INTO expense_splits (expense_id, user_id, share_amount) VALUES (?, ?, ?)'
-                    ).bind(id, uid, share)
-                );
+                if (seen.has(uid)) return jsonResponse({ error: 'Usuario duplicado en el reparto' }, 400, request);
+                seen.add(uid);
+                sumCents += Math.round(share * 100);
+                sumUnits += share;
+                splitRows.push({ uid, share });
             }
-            if (splitInserts.length > 0) {
-                await env.SPLITGASTO_DB.batch(splitInserts);
+            if (safeSplitType === 'exact' && Math.abs(sumCents - amountCents) > 1) {
+                return jsonResponse({ error: 'Las partes exactas deben sumar el importe total' }, 400, request);
             }
+            if (safeSplitType === 'percentage' && Math.abs(sumUnits - 100) > 0.01) {
+                return jsonResponse({ error: 'Los porcentajes deben sumar 100%' }, 400, request);
+            }
+            if (safeSplitType === 'shares' && sumUnits <= 0) {
+                return jsonResponse({ error: 'Las partes deben sumar más de 0' }, 400, request);
+            }
+        }
+
+        await env.SPLITGASTO_DB.prepare(
+            'INSERT INTO expenses (id, group_id, paid_by, amount, currency, category, description, split_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        ).bind(id, groupId, actualPaidBy, parsedAmount, safeCurrencyExp, safeCategory, (description || 'Sin descripción').slice(0, 500), safeSplitType).run();
+
+        if (splitRows.length > 0) {
+            const splitInserts = splitRows.map(r => env.SPLITGASTO_DB.prepare(
+                'INSERT INTO expense_splits (expense_id, user_id, share_amount) VALUES (?, ?, ?)'
+            ).bind(id, r.uid, r.share));
+            await env.SPLITGASTO_DB.batch(splitInserts);
         }
 
         if (env.SPLITGASTO_CACHE) {
@@ -1694,7 +1859,7 @@ async function handleDatabase(request, env, path) {
         if (!groupId || !fromUserId || !toUserId || amount === undefined || amount === null) {
             return jsonResponse({ error: 'Campos "groupId", "fromUserId", "toUserId", "amount" requeridos' }, 400, request);
         }
-        
+
         const amountCents = toCents(amount);
         if (amountCents === null || !isValidAmount(amountCents)) {
             return jsonResponse({ error: 'Importe inválido (debe ser > 0 y < 1.000.000)' }, 400, request);
@@ -1703,28 +1868,33 @@ async function handleDatabase(request, env, path) {
         if (fromUserId === toUserId) {
             return jsonResponse({ error: 'El pagador y el receptor deben ser distintos' }, 400, request);
         }
-        
+
         const membership = await env.SPLITGASTO_DB.prepare(
             'SELECT role FROM group_members WHERE group_id = ? AND user_id = ?'
         ).bind(groupId, authUser.userId).first();
         if (!membership) return jsonResponse({ error: 'No perteneces a este grupo' }, 403, request);
-        
+
         if (fromUserId !== authUser.userId && membership.role !== 'admin') {
             return jsonResponse({ error: 'Solo puedes registrar tus propias liquidaciones' }, 403, request);
         }
-        
+
         const usersInGroup = await env.SPLITGASTO_DB.prepare(
             'SELECT user_id FROM group_members WHERE group_id = ? AND user_id IN (?, ?)'
         ).bind(groupId, fromUserId, toUserId).all();
         if ((usersInGroup.results || []).length !== 2) {
             return jsonResponse({ error: 'Ambos usuarios deben pertenecer al grupo' }, 400, request);
         }
-        
+
+        const ALLOWED_CURRENCIES_SET = ['EUR', 'USD', 'GBP', 'MXN', 'ARS', 'CLP', 'COP', 'PEN', 'BRL'];
+        const groupSetRow = await env.SPLITGASTO_DB.prepare(
+            'SELECT currency FROM groups WHERE id = ?'
+        ).bind(groupId).first();
+        const safeCurrencySet = ALLOWED_CURRENCIES_SET.includes(groupSetRow?.currency) ? groupSetRow.currency : 'EUR';
         const id = crypto.randomUUID();
         await env.SPLITGASTO_DB.prepare(
             'INSERT INTO settlements (id, group_id, from_user, to_user, amount, currency) VALUES (?, ?, ?, ?, ?, ?)'
-        ).bind(id, groupId, fromUserId, toUserId, parsedAmount, currency || 'EUR').run();
-        
+        ).bind(id, groupId, fromUserId, toUserId, parsedAmount, safeCurrencySet).run();
+
         await env.SPLITGASTO_CACHE?.delete(`db:balances:${groupId}`);
         await env.SPLITGASTO_CACHE?.delete(`db:groups:${fromUserId}`);
         await env.SPLITGASTO_CACHE?.delete(`db:groups:${toUserId}`);
@@ -1766,8 +1936,9 @@ async function handleDatabase(request, env, path) {
         const splitType = e.split_type || 'equal';
 
         if (splitType === 'equal') {
-            const share = Math.round((amt / balMembers.length) * 100) / 100;
-            balMembers.forEach(m => { if (balMap[m.user_id] !== undefined) balMap[m.user_id] -= share; });
+            equalShareCentsForMembers(balMembers, Math.round(amt * 100)).forEach(part => {
+                if (balMap[part.userId] !== undefined) balMap[part.userId] -= part.cents / 100;
+            });
         } else {
             const splits = splitsMap[e.id];
             if (splits && splits.length > 0) {
@@ -1780,13 +1951,15 @@ async function handleDatabase(request, env, path) {
                     if (totalShares > 0) {
                         splits.forEach(s => { if (balMap[s.user_id] !== undefined) balMap[s.user_id] -= Math.round((amt * (parseFloat(s.share_amount) || 0) / totalShares) * 100) / 100; });
                     } else {
-                        const share = Math.round((amt / balMembers.length) * 100) / 100;
-                        balMembers.forEach(m => { if (balMap[m.user_id] !== undefined) balMap[m.user_id] -= share; });
+                        equalShareCentsForMembers(balMembers, Math.round(amt * 100)).forEach(part => {
+                            if (balMap[part.userId] !== undefined) balMap[part.userId] -= part.cents / 100;
+                        });
                     }
                 }
             } else {
-                const share = Math.round((amt / balMembers.length) * 100) / 100;
-                balMembers.forEach(m => { if (balMap[m.user_id] !== undefined) balMap[m.user_id] -= share; });
+                equalShareCentsForMembers(balMembers, Math.round(amt * 100)).forEach(part => {
+                    if (balMap[part.userId] !== undefined) balMap[part.userId] -= part.cents / 100;
+                });
             }
         }
     });
@@ -2007,7 +2180,12 @@ async function handleDatabase(request, env, path) {
         const url = new URL(request.url);
         const groupId = url.searchParams.get('groupId');
         if (!groupId) return jsonResponse({ error: 'Parámetro "groupId" requerido' }, 400, request);
-        
+
+        const recMembership = await env.SPLITGASTO_DB.prepare(
+            'SELECT role FROM group_members WHERE group_id = ? AND user_id = ?'
+        ).bind(groupId, authUser.userId).first();
+        if (!recMembership) return jsonResponse({ error: 'No perteneces a este grupo' }, 403, request);
+
         const recurring = await env.SPLITGASTO_DB.prepare(
             'SELECT * FROM recurring_expenses WHERE group_id = ? AND active = 1 ORDER BY next_run ASC'
         ).bind(groupId).all();
@@ -2017,35 +2195,78 @@ async function handleDatabase(request, env, path) {
     else if (path === '/api/db/recurring' && method === 'POST') {
         const { groupId, description, amount, currency, category, splitType, frequency, dayOfMonth, endDate, startDate } = body;
         if (!groupId || !description || !amount) return jsonResponse({ error: 'Faltan campos requeridos' }, 400, request);
-        
+
+        const recPostMembership = await env.SPLITGASTO_DB.prepare(
+            'SELECT role FROM group_members WHERE group_id = ? AND user_id = ?'
+        ).bind(groupId, authUser.userId).first();
+        if (!recPostMembership) return jsonResponse({ error: 'No perteneces a este grupo' }, 403, request);
+
+        if (typeof description !== 'string' || description.trim().length === 0 || description.length > 500) {
+            return jsonResponse({ error: 'Descripción inválida (máx 500 caracteres)' }, 400, request);
+        }
+        const recAmountCents = toCents(amount);
+        if (recAmountCents === null || !isValidAmount(recAmountCents)) {
+            return jsonResponse({ error: 'El importe debe ser mayor que 0' }, 400, request);
+        }
+        const recAmount = fromCents(recAmountCents);
+        const ALLOWED_CURRENCIES_REC = ['EUR', 'USD', 'GBP', 'MXN', 'ARS', 'CLP', 'COP', 'PEN', 'BRL'];
+        const safeCurrencyRec = ALLOWED_CURRENCIES_REC.includes(currency) ? currency : 'EUR';
+        const ALLOWED_CATEGORIES_REC = ['comida','transporte','entretenimiento','alojamiento','compras','salud','servicios','otro'];
+        const safeCategoryRec = ALLOWED_CATEGORIES_REC.includes(category) ? category : 'otro';
+        const ALLOWED_SPLIT_REC = ['equal','exact','percentage','shares'];
+        const safeSplitRec = ALLOWED_SPLIT_REC.includes(splitType) ? splitType : 'equal';
+        const ALLOWED_FREQ_REC = ['weekly','monthly','yearly'];
+        const safeFreqRec = ALLOWED_FREQ_REC.includes(frequency) ? frequency : 'monthly';
+        const dayNum = parseInt(dayOfMonth, 10);
+        const safeDayRec = Number.isInteger(dayNum) && dayNum >= 1 && dayNum <= 31 ? dayNum : 1;
+        if (endDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(endDate))) {
+            return jsonResponse({ error: 'Fecha de fin inválida' }, 400, request);
+        }
+        if (startDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(startDate))) {
+            return jsonResponse({ error: 'Fecha de inicio inválida' }, 400, request);
+        }
+
         const id = crypto.randomUUID();
         const start = startDate || new Date().toISOString().slice(0, 10);
         const nextRun = new Date();
-        if (frequency === 'monthly') {
-            nextRun.setDate(dayOfMonth || 1);
+        if (safeFreqRec === 'monthly') {
+            nextRun.setDate(safeDayRec);
             if (nextRun <= new Date()) nextRun.setMonth(nextRun.getMonth() + 1);
-        } else if (frequency === 'weekly') {
+        } else if (safeFreqRec === 'weekly') {
             nextRun.setDate(nextRun.getDate() + 7);
-        } else if (frequency === 'yearly') {
+        } else if (safeFreqRec === 'yearly') {
             nextRun.setFullYear(nextRun.getFullYear() + 1);
         }
         const nextRunStr = nextRun.toISOString().slice(0, 19).replace('T', ' ');
-        
+
         await env.SPLITGASTO_DB.prepare(
             `INSERT INTO recurring_expenses (id, group_id, paid_by, description, amount, currency, category, split_type, frequency, day_of_month, start_date, end_date, next_run, created_by)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).bind(id, groupId, authUser.userId, description, amount, currency || 'EUR', category || 'otro', splitType || 'equal', frequency || 'monthly', dayOfMonth || 1, start, endDate || null, nextRunStr, authUser.userId).run();
-        
+        ).bind(id, groupId, authUser.userId, description.trim(), recAmount, safeCurrencyRec, safeCategoryRec, safeSplitRec, safeFreqRec, safeDayRec, start, endDate || null, nextRunStr, authUser.userId).run();
+
         return jsonResponse({ success: true, id, message: 'Gasto recurrente creado' }, 201, request);
     }
 
     else if (path.startsWith('/api/db/recurring/') && method === 'DELETE') {
         const recurringId = path.replace('/api/db/recurring/', '');
         if (!recurringId) return jsonResponse({ error: 'ID requerido' }, 400, request);
-        
+
+        const rec = await env.SPLITGASTO_DB.prepare(
+            'SELECT id, group_id, created_by FROM recurring_expenses WHERE id = ? AND active = 1'
+        ).bind(recurringId).first();
+        if (!rec) return jsonResponse({ error: 'Gasto recurrente no encontrado' }, 404, request);
+
+        const recDelMembership = await env.SPLITGASTO_DB.prepare(
+            'SELECT role FROM group_members WHERE group_id = ? AND user_id = ?'
+        ).bind(rec.group_id, authUser.userId).first();
+        if (!recDelMembership) return jsonResponse({ error: 'No perteneces a este grupo' }, 403, request);
+        if (rec.created_by !== authUser.userId && recDelMembership.role !== 'admin') {
+            return jsonResponse({ error: 'Solo quien lo creó o un administrador puede desactivarlo' }, 403, request);
+        }
+
         await env.SPLITGASTO_DB.prepare(
-            'UPDATE recurring_expenses SET active = 0 WHERE id = ?'
-        ).bind(recurringId).run();
+            'UPDATE recurring_expenses SET active = 0 WHERE id = ? AND group_id = ?'
+        ).bind(recurringId, rec.group_id).run();
         return jsonResponse({ success: true, message: 'Gasto recurrente desactivado' }, 200, request);
     }
 
@@ -2054,7 +2275,12 @@ async function handleDatabase(request, env, path) {
         const url = new URL(request.url);
         const groupId = url.searchParams.get('groupId');
         if (!groupId) return jsonResponse({ error: 'Parámetro "groupId" requerido' }, 400, request);
-        
+
+        const csvMembership = await env.SPLITGASTO_DB.prepare(
+            'SELECT role FROM group_members WHERE group_id = ? AND user_id = ?'
+        ).bind(groupId, authUser.userId).first();
+        if (!csvMembership) return jsonResponse({ error: 'No perteneces a este grupo' }, 403, request);
+
         const expenses = await env.SPLITGASTO_DB.prepare(
             `SELECT e.description, e.amount, e.currency, e.category, e.split_type, e.created_at, u.name as paid_by_name
              FROM expenses e
@@ -2062,9 +2288,9 @@ async function handleDatabase(request, env, path) {
              WHERE e.group_id = ?
              ORDER BY e.created_at DESC`
         ).bind(groupId).all();
-        
+
         const settlements = await env.SPLITGASTO_DB.prepare(
-            `SELECT s.amount, s.currency, s.created_at, 
+            `SELECT s.amount, s.currency, s.created_at,
                     fu.name as from_name, tu.name as to_name
              FROM settlements s
              LEFT JOIN users fu ON fu.id = s.from_user
@@ -2072,45 +2298,53 @@ async function handleDatabase(request, env, path) {
              WHERE s.group_id = ?
              ORDER BY s.created_at DESC`
         ).bind(groupId).all();
-        
+
         const group = await env.SPLITGASTO_DB.prepare(
-            'SELECT name FROM groups WHERE id = ?'
+            'SELECT name, currency FROM groups WHERE id = ?'
         ).bind(groupId).first();
-        
+
         const groupName = group?.name || 'grupo';
+        const groupCurrency = group?.currency || 'EUR';
         const date = new Date().toISOString().slice(0, 10);
-        
+
+        // Neutraliza fórmulas (= + - @) y entrecomilla celdas con separadores/comillas
+        const csvCell = (value) => {
+            let cell = String(value == null ? '' : value).replace(/[\r\n]+/g, ' ');
+            if (/^[=+\-@\t]/.test(cell)) cell = "'" + cell;
+            if (/[",]/.test(cell)) cell = '"' + cell.replace(/"/g, '""') + '"';
+            return cell;
+        };
+        const csvRow = (cells) => cells.map(csvCell).join(',') + '\n';
+
         let csv = '\uFEFF'; // BOM para Excel
         csv += 'SplitGasto 2026 — Exportacion de datos\n';
-        csv += `Grupo: ${groupName} | Fecha: ${date}\n\n`;
-        csv += 'Tipo,Descripcion,Importe,Moneda,Categoria,Persona,Fecha\n';
-        
+        csv += csvRow(['Grupo', groupName, 'Fecha', date]) + '\n';
+        csv += csvRow(['Tipo', 'Descripcion', 'Importe', 'Moneda', 'Categoria', 'Persona', 'Fecha']);
+
         (expenses.results || []).forEach(e => {
-            const desc = (e.description || '').replace(/,/g, ';').replace(/\n/g, ' ');
-            const name = (e.paid_by_name || '—').replace(/,/g, ' ');
-            const cat = (e.category || 'otro').replace(/,/g, ' ');
-            csv += `Gasto,${desc},${e.amount || 0},${e.currency || 'EUR'},${cat},${name},${e.created_at || ''}\n`;
+            csv += csvRow(['Gasto', e.description || '', e.amount || 0, e.currency || 'EUR', e.category || 'otro', e.paid_by_name || '—', e.created_at || '']);
         });
-        
+
         (settlements.results || []).forEach(s => {
-            const fromName = (s.from_name || '—').replace(/,/g, ' ');
-            const toName = (s.to_name || '—').replace(/,/g, ' ');
-            csv += `Liquidacion,${fromName} → ${toName},${s.amount || 0},${s.currency || 'EUR'},—,${fromName},${s.created_at || ''}\n`;
+            csv += csvRow(['Liquidacion', `${s.from_name || '—'} → ${s.to_name || '—'}`, s.amount || 0, s.currency || 'EUR', '—', s.from_name || '—', s.created_at || '']);
         });
-        
+
         const totalExpenses = (expenses.results || []).reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
         const totalSettlements = (settlements.results || []).reduce((sum, s) => sum + (parseFloat(s.amount) || 0), 0);
-        csv += `\nTotal Gastos,${totalExpenses.toFixed(2)},EUR\n`;
-        csv += `Total Liquidaciones,${totalSettlements.toFixed(2)},EUR\n`;
-        
-        return new Response(csv, {
-            status: 200,
-            headers: {
-                'Content-Type': 'text/csv; charset=utf-8',
-                'Content-Disposition': `attachment; filename="splitgasto_${groupName}_${date}.csv"`,
-                'Access-Control-Allow-Origin': '*',
-            }
-        });
+        csv += '\n' + csvRow(['Total Gastos', totalExpenses.toFixed(2), groupCurrency]) + csvRow(['Total Liquidaciones', totalSettlements.toFixed(2), groupCurrency]);
+
+        const safeFileName = String(groupName).replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^[._]+/, '').slice(0, 60) || 'grupo';
+        const csvHeaders = new Headers();
+        csvHeaders.set('Content-Type', 'text/csv; charset=utf-8');
+        csvHeaders.set('Content-Disposition', `attachment; filename="splitgasto_${safeFileName}_${date}.csv"`);
+        csvHeaders.set('Cache-Control', 'no-store');
+        const csvOrigin = getOrigin(request);
+        if (csvOrigin) {
+            csvHeaders.set('Access-Control-Allow-Origin', csvOrigin);
+            csvHeaders.set('Vary', 'Origin');
+        }
+        setSecurityHeaders(csvHeaders);
+        return new Response(csv, { status: 200, headers: csvHeaders });
     }
 
     return jsonResponse({ error: 'Ruta de base de datos no encontrada', path }, 404, request);
@@ -2155,7 +2389,7 @@ function jsonResponse(data, status = 200, request = null) {
         headers['Access-Control-Allow-Origin'] = origin;
         headers['Vary'] = 'Origin';
     }
-    return new Response(JSON.stringify(data, null, 2), { status, headers });
+    return new Response(JSON.stringify(data), { status, headers });
 }
 
 function corsResponse(request) {
@@ -2175,7 +2409,6 @@ function corsResponse(request) {
 }
 
 function setSecurityHeaders(headers) {
-    headers.set('X-Frame-Options', 'SAMEORIGIN');
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
     headers.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
@@ -2219,10 +2452,10 @@ async function handleMembership(request, env, path) {
 
         if (existing) {
             const status = await getMembershipStatus(env, authUser.userId);
-            return jsonResponse({ 
-                success: true, 
-                message: 'Ya tienes una prueba activa o finalizada', 
-                ...status 
+            return jsonResponse({
+                success: true,
+                message: 'Ya tienes una prueba activa o finalizada',
+                ...status
             }, 200, request);
         }
 
@@ -2236,24 +2469,24 @@ async function handleMembership(request, env, path) {
         } catch (dbErr) {
             if (dbErr.message && dbErr.message.includes('UNIQUE')) {
                 const status = await getMembershipStatus(env, authUser.userId);
-                return jsonResponse({ 
-                    success: true, 
-                    message: 'Ya tienes una prueba activa o finalizada', 
-                    ...status 
+                return jsonResponse({
+                    success: true,
+                    message: 'Ya tienes una prueba activa o finalizada',
+                    ...status
                 }, 200, request);
             }
             throw dbErr;
         }
 
-        return jsonResponse({ 
-            success: true, 
-            message: 'Prueba de 7 días activada correctamente', 
+        return jsonResponse({
+            success: true,
+            message: 'Prueba de 7 días activada correctamente',
             hasAccess: true,
             type: 'trial',
             active: true,
             activatedAt: new Date(now).toISOString(),
             expiresAt: new Date(expiresAt).toISOString(),
-            daysRemaining: 7 
+            daysRemaining: 7
         }, 200, request);
     }
 
@@ -2270,7 +2503,7 @@ async function handleMembership(request, env, path) {
 async function getMembershipStatus(env, userId) {
     // 1. Verificar suscripción de pago (Stripe)
     const activeSub = await env.SPLITGASTO_DB.prepare(`
-        SELECT * FROM user_subscriptions 
+        SELECT * FROM user_subscriptions
         WHERE user_id = ? AND status = 'active' AND current_period_end > ?
         ORDER BY created_at DESC LIMIT 1
     `).bind(userId, Date.now()).first();
@@ -2295,7 +2528,7 @@ async function getMembershipStatus(env, userId) {
     const trial = await env.SPLITGASTO_DB.prepare(
         'SELECT started_at, expires_at FROM user_trials WHERE user_id = ?'
     ).bind(userId).first();
-    
+
     if (trial) {
         const now = Date.now();
         const expiresAt = trial.expires_at;
@@ -2303,36 +2536,48 @@ async function getMembershipStatus(env, userId) {
         const daysRemaining = Math.ceil(remaining / (1000 * 60 * 60 * 24));
 
         if (remaining > 0) {
-            return { 
-                hasAccess: true, 
-                type: 'trial', 
-                active: true, 
+            return {
+                hasAccess: true,
+                type: 'trial',
+                active: true,
                 activatedAt: new Date(trial.started_at).toISOString(),
                 expiresAt: new Date(expiresAt).toISOString(),
                 daysRemaining: Math.max(0, daysRemaining)
             };
         } else {
-            return { 
-                hasAccess: false, 
-                type: 'trial_expired', 
-                active: false, 
+            return {
+                hasAccess: false,
+                type: 'trial_expired',
+                active: false,
                 daysRemaining: 0,
                 message: 'Tu prueba gratuita ha expirado. Suscríbete para continuar.'
             };
         }
     }
 
-    return { 
-        hasAccess: false, 
-        type: 'none', 
-        active: false, 
-        message: 'No tienes una membresía activa. Activa tu prueba gratuita o suscríbete.' 
+    return {
+        hasAccess: false,
+        type: 'none',
+        active: false,
+        message: 'No tienes una membresía activa. Activa tu prueba gratuita o suscríbete.'
     };
 }
 
 // ═══════════════════════════════════════════════════════════════════════
 // Stripe Payments
 // ═══════════════════════════════════════════════════════════════════════
+
+function sanitizeAppUrl(candidate, fallback, request) {
+    try {
+        const appOrigin = new URL(request.url).origin;
+        const allowed = new Set([appOrigin, ...(typeof ALLOWED_ORIGINS !== 'undefined' ? ALLOWED_ORIGINS : [])]);
+        const parsed = new URL(candidate || fallback, appOrigin);
+        if ((parsed.protocol === 'https:' || parsed.origin === appOrigin) && allowed.has(parsed.origin)) {
+            return parsed.toString();
+        }
+    } catch {}
+    return fallback;
+}
 
 async function handleStripeCheckout(request, env) {
     const { error: authError, user: authUser } = await requireAuth(request, env);
@@ -2345,9 +2590,19 @@ async function handleStripeCheckout(request, env) {
     try {
         const body = await request.json().catch(() => ({}));
         const returnUrl = new URL(request.url).origin;
-        const successUrl = body.successUrl || `${returnUrl}/membership.html?status=success`;
-        const cancelUrl = body.cancelUrl || `${returnUrl}/membership.html?status=cancelled`;
-        const priceId = body.priceId || env.STRIPE_PRICE_ID;
+        const successUrl = sanitizeAppUrl(body.successUrl, `${returnUrl}/membership.html?status=success`, request);
+        const cancelUrl = sanitizeAppUrl(body.cancelUrl, `${returnUrl}/membership.html?status=cancelled`, request);
+
+        // El precio solo puede ser uno de los configurados en el servidor (nunca uno elegido por el cliente)
+        const configuredPrices = [env.STRIPE_PRICE_ID, env.STRIPE_PRICE_ID_MONTHLY].filter(Boolean);
+        let priceId = null;
+        if (body.priceId && configuredPrices.includes(body.priceId)) {
+            priceId = body.priceId;
+        } else if (body.plan === 'monthly') {
+            priceId = env.STRIPE_PRICE_ID_MONTHLY || null;
+        } else {
+            priceId = env.STRIPE_PRICE_ID || env.STRIPE_PRICE_ID_MONTHLY || null;
+        }
 
         if (!priceId) {
             return jsonResponse({ error: 'Price ID no configurado' }, 503, request);
@@ -2439,15 +2694,18 @@ async function handleStripeWebhook(request, env) {
         const event = JSON.parse(body);
         console.log('[Stripe Webhook] Evento recibido');
 
-        // Idempotencia: evitar procesar el mismo evento 2 veces
+        // Idempotencia: evitar procesar el mismo evento 2 veces (se marca DESPUÉS de procesarlo)
         const eventId = event.id;
-        const alreadyProcessed = await env.SPLITGASTO_CACHE?.get(`stripe:event:${eventId}`);
+        const eventKey = `stripe:event:${eventId}`;
+        const alreadyProcessed = await env.SPLITGASTO_CACHE?.get(eventKey);
         if (alreadyProcessed) {
             return jsonResponse({ received: true, status: 'already_processed' }, 200, request);
         }
-        await env.SPLITGASTO_CACHE?.put(`stripe:event:${eventId}`, '1', {
-            expirationTtl: 60 * 60 * 24 // 24h
-        });
+        const markEventProcessed = async () => {
+            if (env.SPLITGASTO_CACHE) {
+                await env.SPLITGASTO_CACHE.put(eventKey, '1', { expirationTtl: 60 * 60 * 24 });
+            }
+        };
 
         if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
             const sub = event.data.object;
@@ -2460,7 +2718,7 @@ async function handleStripeWebhook(request, env) {
             const periodEnd = (sub.current_period_end ?? sub.trial_end ?? (Math.floor(now / 1000) + 7 * 24 * 60 * 60)) * 1000;
 
             await env.SPLITGASTO_DB.prepare(`
-                INSERT INTO user_subscriptions 
+                INSERT INTO user_subscriptions
                 (id, user_id, provider, subscription_id, order_id, status, plan_name, current_period_start, current_period_end)
                 VALUES (?, ?, 'stripe', ?, ?, ?, 'pro', ?, ?)
                 ON CONFLICT(subscription_id) DO UPDATE SET
@@ -2473,19 +2731,22 @@ async function handleStripeWebhook(request, env) {
             ).run();
 
             await env.SPLITGASTO_CACHE?.delete(`membership:${userId}`);
+            await markEventProcessed();
             return jsonResponse({ received: true, status: 'activated' }, 200, request);
         }
 
         if (event.type === 'customer.subscription.deleted') {
             const sub = event.data.object;
             await env.SPLITGASTO_DB.prepare(`
-                UPDATE user_subscriptions 
+                UPDATE user_subscriptions
                 SET status = 'cancelled', updated_at = strftime('%s', 'now') * 1000
                 WHERE subscription_id = ?
             `).bind(sub.id).run();
+            await markEventProcessed();
             return jsonResponse({ received: true, status: 'cancelled' }, 200, request);
         }
 
+        await markEventProcessed();
         return jsonResponse({ received: true }, 200, request);
 
     } catch (err) {
@@ -2499,7 +2760,7 @@ async function handleStripePortal(request, env) {
 
     try {
         const body = await request.json().catch(() => ({}));
-        const returnUrl = body.returnUrl || `${new URL(request.url).origin}/membership.html`;
+        const returnUrl = sanitizeAppUrl(body.returnUrl, `${new URL(request.url).origin}/membership.html`, request);
 
         const searchRes = await fetch(
             `https://api.stripe.com/v1/customers/search?query=metadata['user_id']:'${authUser.userId}'`,
@@ -2693,28 +2954,40 @@ async function processRecurringExpenses(env) {
 
         if (!due.results || due.results.length === 0) return;
 
+        const ALLOWED_CURRENCIES_CRON = ['EUR', 'USD', 'GBP', 'MXN', 'ARS', 'CLP', 'COP', 'PEN', 'BRL'];
         for (const r of due.results) {
+            const amountCents = toCents(r.amount);
+            if (amountCents === null || !isValidAmount(amountCents) || typeof r.description !== 'string' || !r.description.trim()) {
+                // Recurrente corrupto: se desactiva para que no cree gastos inválidos
+                await env.SPLITGASTO_DB.prepare(
+                    'UPDATE recurring_expenses SET active = 0, last_run = ? WHERE id = ? AND active = 1'
+                ).bind(now, r.id).run();
+                continue;
+            }
+
+            const nextRun = calculateNextRun(r.frequency, r.day_of_month);
+            const nextRunStr = nextRun.toISOString().slice(0, 19).replace('T', ' ');
+            const deactivate = r.end_date && nextRun > new Date(r.end_date);
+
+            // Reclamar el recurrente de forma condicional: si otro proceso ya lo adelantó, no se duplica
+            const claim = deactivate
+                ? await env.SPLITGASTO_DB.prepare(
+                    'UPDATE recurring_expenses SET active = 0, last_run = ? WHERE id = ? AND active = 1 AND next_run <= ?'
+                ).bind(now, r.id, now).run()
+                : await env.SPLITGASTO_DB.prepare(
+                    'UPDATE recurring_expenses SET last_run = ?, next_run = ? WHERE id = ? AND active = 1 AND next_run <= ?'
+                ).bind(now, nextRunStr, r.id, now).run();
+            if (!claim || !claim.meta || claim.meta.changes !== 1) continue;
+
+            const safeCurrency = ALLOWED_CURRENCIES_CRON.includes(r.currency) ? r.currency : 'EUR';
             const expenseId = crypto.randomUUID();
             await env.SPLITGASTO_DB.prepare(
                 `INSERT INTO expenses (id, group_id, paid_by, description, amount, currency, category, split_type)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-            ).bind(expenseId, r.group_id, r.paid_by, r.description, r.amount, r.currency, r.category, r.split_type).run();
+            ).bind(expenseId, r.group_id, r.paid_by, r.description.trim().slice(0, 500), fromCents(amountCents), safeCurrency, r.category || 'otro', r.split_type || 'equal').run();
 
             await env.SPLITGASTO_CACHE?.delete(`db:balances:${r.group_id}`);
             await env.SPLITGASTO_CACHE?.delete(`db:expenses:${r.group_id}`);
-
-            const nextRun = calculateNextRun(r.frequency, r.day_of_month);
-            const nextRunStr = nextRun.toISOString().slice(0, 19).replace('T', ' ');
-
-            if (r.end_date && nextRun > new Date(r.end_date)) {
-                await env.SPLITGASTO_DB.prepare(
-                    'UPDATE recurring_expenses SET active = 0, last_run = ? WHERE id = ?'
-                ).bind(now, r.id).run();
-            } else {
-                await env.SPLITGASTO_DB.prepare(
-                    'UPDATE recurring_expenses SET last_run = ?, next_run = ? WHERE id = ?'
-                ).bind(now, nextRunStr, r.id).run();
-            }
         }
         console.log(`[Cron] ${due.results.length} gastos recurrentes procesados`);
     } catch (err) {
@@ -2729,7 +3002,11 @@ function calculateNextRun(frequency, dayOfMonth) {
     } else if (frequency === 'yearly') {
         return new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
     } else {
-        return new Date(now.getFullYear(), now.getMonth() + 1, dayOfMonth || 1);
+        const nextMonth = now.getMonth() + 1;
+        const lastDay = new Date(now.getFullYear(), nextMonth + 1, 0).getDate();
+        const requested = parseInt(dayOfMonth, 10) || 1;
+        const day = Math.min(Math.max(requested, 1), lastDay);
+        return new Date(now.getFullYear(), nextMonth, day);
     }
 }
 
@@ -2757,22 +3034,39 @@ async function handleGooglePlayBilling(request, env) {
     const { error: authError, user: authUser } = await requireAuth(request, env);
     if (authError) return authError;
 
+    const configuredPackage = env.GOOGLE_PLAY_PACKAGE_NAME;
+    if (!configuredPackage) {
+        return jsonResponse({ error: 'Google Play Billing no configurado. Falta GOOGLE_PLAY_PACKAGE_NAME.' }, 503, request);
+    }
+
  const accessToken = await getGooglePlayAccessToken(env);
     if (!accessToken) {
         return jsonResponse({ error: 'Google Play Billing no configurado. Verifica GOOGLE_PLAY_SERVICE_ACCOUNT_KEY.' }, 503, request);
     }
-    
+
     try {
         const body = await request.json();
-        const { packageName, productId, purchaseToken, subscription = true } = body;
+        const { productId, purchaseToken } = body;
 
-        if (!packageName || !productId || !purchaseToken) {
-            return jsonResponse({ error: 'Campos packageName, productId y purchaseToken requeridos' }, 400, request);
+        if (!productId || !purchaseToken) {
+            return jsonResponse({ error: 'Campos productId y purchaseToken requeridos' }, 400, request);
         }
-        
-        const apiUrl = subscription
-            ? `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${packageName}/purchases/subscriptions/${productId}/tokens/${purchaseToken}`
-            : `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${packageName}/purchases/products/${productId}/tokens/${purchaseToken}`;
+
+        const allowedProducts = String(env.GOOGLE_PLAY_SUBSCRIPTION_IDS || '')
+            .split(',').map(x => x.trim()).filter(Boolean);
+        if (allowedProducts.length > 0 && !allowedProducts.includes(productId)) {
+            return jsonResponse({ error: 'Producto de Google Play no permitido' }, 403, request);
+        }
+
+        const existingPurchase = await env.SPLITGASTO_DB.prepare(
+            'SELECT user_id FROM user_subscriptions WHERE subscription_id = ?'
+        ).bind(purchaseToken).first();
+        if (existingPurchase && existingPurchase.user_id !== authUser.userId) {
+            return jsonResponse({ error: 'Esta compra ya está asociada a otra cuenta' }, 403, request);
+        }
+
+        // Solo suscripciones: el paquete se fija en servidor y no existe la rama de producto único
+        const apiUrl = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(configuredPackage)}/purchases/subscriptions/${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}`;
 
         const verifyRes = await fetch(apiUrl, {
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -2789,7 +3083,7 @@ async function handleGooglePlayBilling(request, env) {
             console.log('Compra recibida pero no reconocida aún');
         }
 
-        if (subscription && purchaseData.autoRenewing === false) {
+        if (purchaseData.autoRenewing === false) {
             console.log('El usuario ha desactivado la renovación automática');
         }
 
@@ -2797,14 +3091,15 @@ async function handleGooglePlayBilling(request, env) {
             return jsonResponse({ error: 'Compra no completada o cancelada' }, 400, request);
         }
 
-        // Guardar/actualizar suscripción en D1
+        // Guardar/actualizar suscripción en D1 — la vigencia SIEMPRE viene de Google Play
         const nowMs = Date.now();
-        const expiryMs = subscription && purchaseData.expiryTimeMillis
-            ? parseInt(purchaseData.expiryTimeMillis, 10)
-            : nowMs + (365 * 24 * 60 * 60 * 1000);
+        const expiryMs = parseInt(purchaseData.expiryTimeMillis, 10);
+        if (!expiryMs || isNaN(expiryMs) || expiryMs <= nowMs) {
+            return jsonResponse({ error: 'La suscripción no tiene una fecha de renovación válida' }, 400, request);
+        }
 
         await env.SPLITGASTO_DB.prepare(`
-            INSERT INTO user_subscriptions 
+            INSERT INTO user_subscriptions
             (id, user_id, provider, subscription_id, order_id, status, plan_name, current_period_start, current_period_end)
             VALUES (?, ?, 'google_play', ?, ?, 'active', 'pro', ?, ?)
             ON CONFLICT(subscription_id) DO UPDATE SET

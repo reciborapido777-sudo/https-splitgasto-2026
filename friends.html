@@ -208,8 +208,8 @@
             <div class="friend-card" onclick="window.location.href='liquidation.html?groupId=${encodeURIComponent(f.lastGroupId)}&to=${encodeURIComponent(f.id)}&amount=${encodeURIComponent(Math.abs(f.totalBalance).toFixed(2))}'">
               <img src="https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(f.initials)}&backgroundColor=${bg}&fontSize=40" class="size-11 rounded-xl" alt="">
               <div class="flex-1">
-                <p class="font-bold text-sm">${f.name}</p>
-                <p class="text-[10px] text-zinc-500">${f.lastGroup} · ${f.groupCount} ${f.groupCount===1?t('friends.groupSingular',null,'grupo'):t('friends.groupPlural',null,'grupos')}</p>
+                <p class="font-bold text-sm">${esc(f.name)}</p>
+                <p class="text-[10px] text-zinc-500">${esc(f.lastGroup || '')} · ${f.groupCount} ${f.groupCount===1?t('friends.groupSingular',null,'grupo'):t('friends.groupPlural',null,'grupos')}</p>
               </div>
               <div class="text-right">
                 <p class="font-black text-sm ${balClass}">${balSign}${absBal}</p>

@@ -339,8 +339,8 @@ function renderPayers() {
   }
   row.innerHTML = members.map((m, i) => `
     <div class="payer-chip ${i === selectedPayer ? 'selected' : ''}" onclick="selectPayer(${i})">
-      <div class="payer-avatar overflow-hidden relative" style="background:${m.color}22;color:${m.color};border-color:${i===selectedPayer?m.color:'rgba(255,255,255,0.1)'}">${m.initials}${m.avatar_url ? `<img src="${m.avatar_url}" class="absolute inset-0 w-full h-full object-cover" alt="${m.name}" onerror="this.style.display='none'"/>` : ''}</div>
-      <span class="payer-name">${m.name}</span>
+      <div class="payer-avatar overflow-hidden relative" style="background:${m.color}22;color:${m.color};border-color:${i===selectedPayer?m.color:'rgba(255,255,255,0.1)'}">${esc(m.initials)}${m.avatar_url ? `<img src="${esc(m.avatar_url)}" class="absolute inset-0 w-full h-full object-cover" alt="${esc(m.name)}" onerror="this.style.display='none'"/>` : ''}</div>
+      <span class="payer-name">${esc(m.name)}</span>
     </div>`).join('');
 }
 
@@ -370,17 +370,17 @@ function renderSplitDetails() {
     if (splitMethod === 'equal') {
       valueContent = `<span class="text-sm font-bold" style="color:var(--cyan)">${perPerson} €</span>`;
     } else if (splitMethod === 'percentage') {
-      valueContent = `<div class="flex items-center gap-1"><input type="number" data-member-id="${m.id}" data-split-type="percentage" value="${Math.round(100/members.length)}" min="0" max="100" class="sg-input w-16 text-center py-2 text-sm split-input" style="padding:6px;"/><span class="opacity-40">%</span></div>`;
+      valueContent = `<div class="flex items-center gap-1"><input type="number" data-member-id="${esc(m.id)}" data-split-type="percentage" value="${Math.round(100/members.length)}" min="0" max="100" class="sg-input w-16 text-center py-2 text-sm split-input" style="padding:6px;"/><span class="opacity-40">%</span></div>`;
     } else if (splitMethod === 'exact') {
-      valueContent = `<input type="number" data-member-id="${m.id}" data-split-type="exact" placeholder="0.00" step="0.01" class="sg-input w-24 text-center py-2 text-sm split-input" style="padding:6px;"/>`;
+      valueContent = `<input type="number" data-member-id="${esc(m.id)}" data-split-type="exact" placeholder="0.00" step="0.01" class="sg-input w-24 text-center py-2 text-sm split-input" style="padding:6px;"/>`;
     } else {
-      valueContent = `<div class="flex items-center gap-1"><input type="number" data-member-id="${m.id}" data-split-type="shares" value="1" min="1" class="sg-input w-16 text-center py-2 text-sm split-input" style="padding:6px;"/><span class="opacity-40">` + t('expense.part', null, 'parte') + `</span></div>`;
+      valueContent = `<div class="flex items-center gap-1"><input type="number" data-member-id="${esc(m.id)}" data-split-type="shares" value="1" min="1" class="sg-input w-16 text-center py-2 text-sm split-input" style="padding:6px;"/><span class="opacity-40">` + t('expense.part', null, 'parte') + `</span></div>`;
     }
     return `
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-3">
-          <div style="width:36px;height:36px;border-radius:50%;background:${m.color}22;color:${m.color};border:2px solid ${m.color}33;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:0.8rem">${m.initials}</div>
-          <span class="text-sm font-semibold">${m.name}</span>
+          <div style="width:36px;height:36px;border-radius:50%;background:${m.color}22;color:${m.color};border:2px solid ${m.color}33;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:0.8rem">${esc(m.initials)}</div>
+          <span class="text-sm font-semibold">${esc(m.name)}</span>
         </div>
         ${valueContent}
       </div>`;

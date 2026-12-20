@@ -4,7 +4,7 @@
  * Versión cache:v4.31
  */
 
-const CACHE_NAME = 'splitgasto-v4.28-2026';
+const CACHE_NAME = 'splitgasto-v4.31-2026';
 const STATIC_ASSETS = [
     // Engine
     'engine/router.js',
@@ -13,6 +13,7 @@ const STATIC_ASSETS = [
     'engine/desktop-fix.js',
     'engine/auth.js',
     'engine/api.js',
+    'engine/i18n.js',
     // Icons & Manifest
     'favicon.svg',
     'favicon-32.png',
@@ -119,7 +120,7 @@ self.addEventListener('fetch', event => {
                 })
                 .catch(() => {
                     return caches.match(request)
-                        .then(cached => cached || caches.match('dashboard.html'));
+                        .then(cached => cached || caches.match('/dashboard.html'));
                 })
         );
     } else {
@@ -146,9 +147,9 @@ self.addEventListener('push', event => {
     event.waitUntil(
         self.registration.showNotification(data.title || 'SplitGasto', {
             body: data.body || 'Nueva notificación',
-            icon: 'icons/icon-192.png',
-            badge: 'favicon-32.png',
-            data: { url: data.url || 'dashboard.html' }
+            icon: '/icons/icon-192.png',
+            badge: '/favicon-32.png',
+            data: { url: data.url || '/dashboard.html' }
         })
     );
 });
@@ -156,6 +157,6 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
     event.notification.close();
     event.waitUntil(
-        clients.openWindow(event.notification.data?.url || 'dashboard.html')
+        clients.openWindow(event.notification.data?.url || '/dashboard.html')
     );
 });

@@ -522,9 +522,9 @@ function renderHistory() {
     <div class="flex items-center justify-between py-2 ${i > 0 ? 'border-t border-white/5' : ''}">
       <div class="flex items-center gap-3">
         <div class="w-2 h-2 rounded-full" style="background:${h.color}"></div>
-        <span class="text-sm font-semibold">${h.name}</span>
+        <span class="text-sm font-semibold">${esc(h.name)}</span>
       </div>
-      <span class="text-xs opacity-40">${h.time}</span>
+      <span class="text-xs opacity-40">${esc(h.time)}</span>
     </div>`).join('');
 }
 
@@ -555,7 +555,7 @@ function renderPlayers() {
   container.innerHTML = players.map((p, i) => `
     <div class="player-chip ${p.active ? 'active' : ''}" onclick="togglePlayer(${i})">
       <div class="dot" style="background:${p.color}"></div>
-      <span>${p.name}</span>
+      <span>${esc(p.name)}</span>
       ${!p.active ? '<span style="opacity:0.4;font-size:10px">OFF</span>' : ''}
     </div>`).join('');
   updatePlayerCount();
@@ -656,7 +656,7 @@ async function loadRouletteGroups() {
 
     if (res?.success && res.groups?.length > 0) {
       sel.innerHTML = res.groups.map(g =>
-        `<option value="${g.id}">${g.name}</option>`
+        `<option value="${esc(g.id)}">${esc(g.name)}</option>`
       ).join('');
       await onGroupChange(res.groups[0].id);
     } else {

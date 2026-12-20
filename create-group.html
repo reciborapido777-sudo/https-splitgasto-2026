@@ -233,18 +233,21 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function renderMembers() {
         const list = document.getElementById('members-list');
-        list.innerHTML = members.map(m => `
+        list.innerHTML = members.map(m => {
+            const nameForJs = esc(String(m.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' '));
+            return `
             <div class="member-row">
             <div class="member-avatar" style="background:${m.color}22;color:${m.color}">${m.initials}</div>
             <div class="flex-1">
-                <p class="text-sm font-bold">${m.name}${m.role==='Admin'?' <span class="text-xs opacity-40">(' + t('expense.you', null, 'tú') + ')</span>':''}</p>
+                <p class="text-sm font-bold">${esc(m.name)}${m.role==='Admin'?' <span class="text-xs opacity-40">(' + t('expense.you', null, 'tú') + ')</span>':''}</p>
                 <p class="text-xs opacity-40">${(m.role==='Admin' ? t('createGroup.admin', null, 'Administrador') : m.pending ? t('createGroup.invitePending', null, 'Invitación pendiente') : t('createGroup.member', null, 'Miembro'))}</p>
             </div>
             ${m.role!=='Admin'
-                ? `<button onclick="removeMember('${m.name}')" class="opacity-30 hover:opacity-70 transition-opacity"><span class="material-icons-round text-sm">remove_circle</span></button>`
+                ? `<button onclick="removeMember('${nameForJs}')" class="opacity-30 hover:opacity-70 transition-opacity"><span class="material-icons-round text-sm">remove_circle</span></button>`
                 : '<span class="text-xs px-2 py-1 rounded-full font-bold" style="background:rgba(19,236,214,0.1);color:var(--cyan)">' + t('createGroup.admin', null, 'Administrador') + '</span>'
             }
-            </div>`).join('');
+            </div>`;
+        }).join('');
         document.getElementById('invite-input').value = '';
     }
 

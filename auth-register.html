@@ -115,19 +115,22 @@
 
         if (!name)  { SGRouter.showToast('Introduce tu nombre', 'warning'); return; }
         if (!email) { SGRouter.showToast('Introduce tu email', 'warning'); return; }
-        if (!pwd || pwd.length < 6) { SGRouter.showToast('La clave debe tener al menos 6 caracteres', 'warning'); return; }
+        if (!pwd || pwd.length < 8) { SGRouter.showToast('La clave debe tener al menos 8 caracteres', 'warning'); return; }
 
         const urlParams = new URLSearchParams(window.location.search);
-        const inviteGroup = urlParams.get('inviteGroup');
+        const inviteGroup = urlParams.get('inviteGroup') || urlParams.get('groupId') || '';
+        const inviteCode = urlParams.get('inviteCode') || urlParams.get('code') || '';
 
         const btn = document.getElementById('reg-btn');
         if (btn) btn.disabled = true;
         SGRouter.showToast('Creando cuenta...', 'info');
 
         try {
-            const result = await SGAuth.register(name, email, pwd, inviteGroup);
+            const result = inviteCode
+                ? await SGAuth.registerAndJoin(name, email, pwd, inviteGroup, inviteCode)
+                : await SGAuth.register(name, email, pwd);
             if (result && result.success) {
-                SGRouter.showToast('Cuenta creada ✓ Bienvenido', 'success');
+                SGRouter.showToast(result.joinWarning ? ('Cuenta creada, pero: ' + result.joinWarning) : 'Cuenta creada ✓ Bienvenido', result.joinWarning ? 'warning' : 'success');
                 setTimeout(() => SGRouter.navigate('dashboard', 'register'), 900);
             } else {
                 const msg = (result && result.error) ? result.error : 'Error al crear la cuenta';

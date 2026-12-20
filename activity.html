@@ -329,25 +329,25 @@ const CAT_COLORS = {
             const expId = exp.id;
 
             html += `
-            <div class="tx-row ${txType} glass-panel p-4 rounded-[1.5rem] flex items-center gap-3 reveal-node" id="exp-row-${expId}">
+            <div class="tx-row ${txType} glass-panel p-4 rounded-[1.5rem] flex items-center gap-3 reveal-node" id="exp-row-${esc(expId)}">
               <div class="w-11 h-11 rounded-2xl flex items-center justify-center border flex-shrink-0" style="background:${color}10;border-color:${color}20">
                 <span class="material-icons-round text-base" style="color:${color}">${icon}</span>
               </div>
               <div class="flex-1 min-w-0">
-                <h4 class="text-sm font-bold truncate">${exp.description || exp.category || t('common.expense', null, 'Gasto')}</h4>
+                <h4 class="text-sm font-bold truncate">${esc(exp.description || exp.category || t('common.expense', null, 'Gasto'))}</h4>
                 <div class="flex items-center gap-2 flex-wrap mt-0.5">
                   <span class="status-pill bg-[#13ecd6]/20 text-[#13ecd6]">${t('activity.registered', null, 'Registrado')}</span>
-                  <p class="text-[9px] text-zinc-600 font-bold uppercase">${exp._groupName} · ${time}</p>
+                  <p class="text-[9px] text-zinc-600 font-bold uppercase">${esc(exp._groupName || '')} · ${esc(time)}</p>
                 </div>
               </div>
               <div class="text-right flex-shrink-0">
                 <p class="text-base font-black money-display" style="color:${amountColor}">${amountStr}</p>
                 ${isMine ? 
-                  `<button onclick="deleteExpense('${expId}','${exp._groupId}')" class="text-[8px] text-zinc-700 hover:text-red-400 transition-colors font-bold uppercase tracking-wider mt-0.5 flex items-center gap-0.5 ml-auto">
+                  `<button onclick="deleteExpense('${esc(expId)}','${esc(exp._groupId)}')" class="text-[8px] text-zinc-700 hover:text-red-400 transition-colors font-bold uppercase tracking-wider mt-0.5 flex items-center gap-0.5 ml-auto">
                     <span class="material-icons-round text-xs">delete</span>${t('common.delete', null, 'Borrar')}
                   </button>` 
                   : 
-                  `<p class="text-[8px] text-zinc-600 uppercase font-black mt-0.5">${(window._activityMemberNames && window._activityMemberNames[exp.paid_by]) ? t('activity.paidBy', null, 'Pagó') + ' ' + window._activityMemberNames[exp.paid_by] : t('activity.paidByOther', null, 'Pagó otro')}</p>`
+                  `<p class="text-[8px] text-zinc-600 uppercase font-black mt-0.5">${(window._activityMemberNames && window._activityMemberNames[exp.paid_by]) ? esc(t('activity.paidBy', null, 'Pagó') + ' ' + window._activityMemberNames[exp.paid_by]) : t('activity.paidByOther', null, 'Pagó otro')}</p>`
                 }
               </div>
             </div>`;
@@ -534,13 +534,13 @@ const CAT_COLORS = {
                                     <span class="material-icons-round text-[#a855f7] text-sm">repeat</span>
                                 </div>
                                 <div class="min-w-0">
-                                    <p class="text-xs font-black uppercase truncate">${r.description}</p>
+                                    <p class="text-xs font-black uppercase truncate">${esc(r.description)}</p>
                                     <p class="text-[9px] text-zinc-500 uppercase tracking-wider">${freqLabel} · ${nextDate}</p>
                                 </div>
                             </div>
                             <div class="flex items-center gap-3 flex-shrink-0">
                                 <span class="text-sm font-black font-['Space_Grotesk'] money-display text-[#a855f7]">${parseFloat(r.amount).toLocaleString(getUserLocale(),{minimumFractionDigits:2,maximumFractionDigits:2})}${sym}</span>
-                                <button onclick="deleteRecurring('${r.id}')" class="size-8 flex items-center justify-center rounded-lg hover:bg-red-500/20 transition-all">
+                                <button onclick="deleteRecurring('${esc(r.id)}')" class="size-8 flex items-center justify-center rounded-lg hover:bg-red-500/20 transition-all">
                                     <span class="material-icons-round text-red-400 text-sm">delete</span>
                                 </button>
                             </div>

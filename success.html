@@ -159,6 +159,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 
     <script src="engine/router.js"></script>
+    <script src="engine/api.js"></script>
     <script src="engine/desktop-fix.js" defer></script>
     <script src="engine/auth.js"></script>
     <script src="engine/i18n.js"></script>
@@ -460,12 +461,12 @@
                     <p>Ticket Auditado · ${new Date().toLocaleString(getUserLocale())}</p>
                 </div>
                 <div class="row"><span class="label">Operación</span><span class="value">${ticket.type === 'settlement' ? 'Liquidación' : 'Gasto'}</span></div>
-                <div class="row"><span class="label">ID</span><span class="value">${ticket.txid || '—'}</span></div>
+                <div class="row"><span class="label">ID</span><span class="value">${esc(ticket.txid || '—')}</span></div>
                 <div class="row"><span class="label">Fecha</span><span class="value">${ticket.timestamp ? new Date(ticket.timestamp).toLocaleString(getUserLocale()) : '—'}</span></div>
-                <div class="row"><span class="label">Grupo</span><span class="value">${ticket.groupName || '—'}</span></div>
-                ${ticket.description ? `<div class="row"><span class="label">Concepto</span><span class="value">${ticket.description}</span></div>` : ''}
+                <div class="row"><span class="label">Grupo</span><span class="value">${esc(ticket.groupName || '—')}</span></div>
+                ${ticket.description ? `<div class="row"><span class="label">Concepto</span><span class="value">${esc(ticket.description)}</span></div>` : ''}
                 <div class="row"><span class="label">Importe</span><span class="value total">${amount}${sym}</span></div>
-                ${ticket.toUserName ? `<div class="row"><span class="label">Liquidación</span><span class="value">${ticket.fromUser || ''} → ${ticket.toUserName}</span></div>` : ''}
+                ${ticket.toUserName ? `<div class="row"><span class="label">Liquidación</span><span class="value">${esc(ticket.fromUser || '')} → ${esc(ticket.toUserName)}</span></div>` : ''}
                 ${ticket.balanceAfter !== undefined ? `<div class="row"><span class="label">Balance Resultante</span><span class="value">${parseFloat(ticket.balanceAfter).toFixed(2)}${sym}</span></div>` : ''}
                 <div class="footer">
                     SplitGasto 2026 · Ticket generado electrónicamente<br>
