@@ -359,10 +359,10 @@
                 var label = isPositive ? t('analytics.net', null, ' neto') : t('analytics.pending', null, ' pendiente');
 
                 html += '<div class="flex items-center gap-4">' +
-                    '<img src="https://api.dicebear.com/9.x/initials/svg?seed=' + encodeURIComponent(initials) + '&backgroundColor=1a2a1a&fontFamily=Arial&fontSize=40" class="size-10 rounded-xl border border-white/10">' +
+                    '<img src="https://api.dicebear.com/9.x/initials/svg?seed=' + encodeURIComponent(initials) + '&backgroundColor=1a2a1a&fontFamily=Arial&fontSize=40" class="size-10 rounded-xl border border-white/10" alt="">' +
                     '<div class="flex-1">' +
                         '<div class="flex justify-between mb-1.5">' +
-                            '<p class="text-[10px] font-black uppercase text-zinc-400">' + name + '</p>' +
+                            '<p class="text-[10px] font-black uppercase text-zinc-400">' + esc(name) + '</p>' +
                             '<p class="text-[10px] font-black money-display" style="color:' + amtColor + '">' + formatMoney(amount) + label + '</p>' +
                         '</div>' +
                         '<div class="h-1.5 bg-white/5 rounded-full overflow-hidden">' +

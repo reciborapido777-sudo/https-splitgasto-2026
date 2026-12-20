@@ -2,6 +2,15 @@
  * SplitGasto 2026 — Cliente API centralizado
  * Todas las llamadas al backend pasan por aquí
  */
+/* Escapa HTML para cualquier dato que venga del servidor o de la URL antes de usarlo en innerHTML */
+function esc(value) {
+    return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 const SGApi = (function(){
 
     function getRawToken() {
@@ -202,8 +211,7 @@ const SGApi = (function(){
     }
     
     async function listFiles(folder) {
-        const userId = SGAuth.getUserId();
-        return request(`/api/storage/list?userId=${userId}&folder=${folder || ''}`);
+        return request(`/api/storage/list?folder=${folder || ''}`);
     }
 
     async function deleteFile(key) {

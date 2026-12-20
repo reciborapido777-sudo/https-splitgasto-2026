@@ -70,14 +70,5 @@
       "icons": [{ "src": "icons/icon-96.png", "sizes": "96x96" }]
     }
   ],
-  "categories": ["finance", "lifestyle"],
-  "screenshots": [
-    {
-      "src": "screenshots/dashboard.png",
-      "sizes": "390x844",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "Dashboard SplitGasto"
-    }
-  ]
+  "categories": ["finance", "lifestyle"]
 }

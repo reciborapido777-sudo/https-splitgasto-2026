@@ -264,7 +264,7 @@ function renderPlayers() {
          style="background:rgba(255,255,255,0.05);border:1px solid ${p.active?p.color+'44':'rgba(255,255,255,0.1)'}"
          onclick="togglePlayerCard(${i})">
       <div class="player-avatar w-7 h-7 text-xs" style="background:${p.color}22;color:${p.color};border-color:${p.color}44;border-width:2px;border-style:solid;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;">${p.initials}</div>
-      <span class="text-xs font-semibold">${p.name}</span>
+      <span class="text-xs font-semibold">${esc(p.name)}</span>
       <span class="text-xs font-bold" style="color:${p.color}">${p.wins}W</span>
     </div>`).join('');
 }
@@ -277,7 +277,7 @@ function renderScoreboard() {
       <div class="flex items-center gap-3">
         <span class="text-xs opacity-40 w-4">${i+1}</span>
         <div class="w-2 h-2 rounded-full" style="background:${p.color}"></div>
-        <span class="text-sm font-semibold">${p.name}</span>
+        <span class="text-sm font-semibold">${esc(p.name)}</span>
       </div>
       <div class="flex items-center gap-2">
         <span class="text-sm font-bold" style="color:${p.color}">${p.wins}</span>
@@ -333,7 +333,7 @@ function dealCards() {
           </div>
         </div>
       </div>
-      <p class="text-xs font-semibold" style="color:${p.color}">${p.name}</p>
+      <p class="text-xs font-semibold" style="color:${p.color}">${esc(p.name)}</p>
     `;
     grid.appendChild(slot);
   });
@@ -519,7 +519,7 @@ async function loadCardsGroups() {
     }).then(r => r.json());
 
     if (res?.success && res.groups?.length > 0) {
-      sel.innerHTML = res.groups.map(g => `<option value="${g.id}">${g.name}</option>`).join('');
+      sel.innerHTML = res.groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
       await onCardsGroupChange(res.groups[0].id);
     } else {
       sel.innerHTML = '<option value="">Sin grupos — crea uno primero</option>';

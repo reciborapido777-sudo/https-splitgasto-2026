@@ -575,11 +575,11 @@ function renderHistory() {
         <span class="text-xs font-black px-2 py-0.5 rounded-full"
           style="background:${h.result === 'heads' ? 'rgba(19,236,214,0.15)' : 'rgba(212,175,55,0.15)'};
                  color:${h.result === 'heads' ? '#13ecd6' : '#d4af37'}">
-          ${h.label}
+          ${esc(h.label)}
         </span>
-        <span class="text-xs opacity-60">${h.winner}</span>
+        <span class="text-xs opacity-60">${esc(h.winner)}</span>
       </div>
-      <span class="text-xs opacity-30">${h.time}</span>
+      <span class="text-xs opacity-30">${esc(h.time)}</span>
     </div>`).join('');
 }
 
@@ -690,7 +690,7 @@ async function loadCoinGroups() {
   try {
     const res = await coinFetch('/api/db/groups');
     if (res?.success && res.groups?.length > 0) {
-      sel.innerHTML = res.groups.map(g => `<option value="${g.id}">${g.name}</option>`).join('');
+      sel.innerHTML = res.groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
       await onCoinGroupChange(res.groups[0].id);
     } else {
       sel.innerHTML = '<option value="">Sin grupos — jugadores manuales</option>';

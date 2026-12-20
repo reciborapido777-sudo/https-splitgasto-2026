@@ -24,10 +24,20 @@ const SGAuth = (function(){
     }
 
     function logout() {
+        const token = getToken();
         try {
             localStorage.removeItem(TOKEN_KEY);
             localStorage.removeItem(USER_KEY);
         } catch {}
+        if (token) {
+            try {
+                fetch('/api/auth/logout', {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${token}` },
+                    keepalive: true
+                }).catch(() => {});
+            } catch {}
+        }
         if(window.SGRouter) SGRouter.navigate('auth-login');
     }
 
@@ -101,19 +111,21 @@ const SGAuth = (function(){
         }
     }
 
-    async function joinGroup(groupId) {
-        if (!groupId) return { success: false, error: 'groupId requerido' };
+    async function joinGroup(groupId, code) {
+        if (!code && !groupId) return { success: false, error: 'Código de invitación requerido' };
         const token = getToken();
         if (!token) return { success: false, error: 'No autenticado' };
 
         try {
+            const payload = { code: code || '' };
+            if (groupId) payload.groupId = groupId;
             const res = await fetch('/api/db/join-group', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${token}`
                 },
-                body: JSON.stringify({ groupId })
+                body: JSON.stringify(payload)
             });
             return await res.json();
         } catch (err) {
@@ -121,15 +133,15 @@ const SGAuth = (function(){
         }
     }
 
-    async function registerAndJoin(name, email, password, groupId) {
+    async function registerAndJoin(name, email, password, groupId, code) {
         const reg = await register(name, email, password);
         if (!reg.success) return reg;
-        if (groupId) {
-            const join = await joinGroup(groupId);
+        if (code) {
+            const join = await joinGroup(groupId, code);
             if (!join.success) {
                 return { ...reg, joinWarning: join.error || 'No se pudo unir al grupo' };
             }
-            return { ...reg, joinedGroup: groupId };
+            return { ...reg, joinedGroup: groupId || true };
         }
         return reg;
     }

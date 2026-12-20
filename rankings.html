@@ -266,13 +266,13 @@ function renderRanking(tab) {
   const data = rankingData[tab] || rankingData.global;
   const list = document.getElementById('ranking-list');
   list.innerHTML = data.map(p => `
-    <div class="rank-row ${p.isMe?'me':''}" onclick="SGRouter.showToast('Ver perfil: ${p.name}','info')">
+    <div class="rank-row ${p.isMe?'me':''}" onclick="SGRouter.showToast('Ver perfil: ${esc(String(p.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}','info')">
       <div class="text-sm font-black w-6 text-center ${p.rank<=3?'':'opacity-40'}" style="color:${p.rank===1?'var(--gold)':p.rank===2?'#c0c0c0':p.rank===3?'#cd7f32':''}">
         ${p.rank <= 3 ? ['🥇','🥈','🥉'][p.rank-1] : '#'+p.rank}
       </div>
-      <div class="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm" style="background:${p.color}22;color:${p.color}">${p.name[0]}</div>
+      <div class="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm" style="background:${p.color}22;color:${p.color}">${esc(p.name[0])}</div>
       <div class="flex-1">
-        <p class="text-sm font-bold">${p.name}${p.isMe?' <span class="text-xs" style="color:var(--cyan)">(tú)</span>':''}</p>
+        <p class="text-sm font-bold">${esc(p.name)}${p.isMe?' <span class="text-xs" style="color:var(--cyan)">(tú)</span>':''}</p>
         <p class="text-xs opacity-40">Nivel ${p.level}</p>
       </div>
       <div class="text-right">

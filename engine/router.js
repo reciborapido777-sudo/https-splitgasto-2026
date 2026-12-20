@@ -206,7 +206,7 @@ const SGRouter = {
                 <span style="width:8px;height:8px;border-radius:50%;background:${color};
                     box-shadow:0 0 8px ${color};flex-shrink:0"></span>
                 <span style="font-size:11px;font-weight:800;text-transform:uppercase;
-                    letter-spacing:0.2em;color:#fff">${message}</span>
+                    letter-spacing:0.2em;color:#fff">${(typeof esc === 'function' ? esc(message) : String(message))}</span>
             </div>`;
 
         document.body.appendChild(toast);

@@ -163,7 +163,7 @@
             </div>
             <div class="space-y-2">
                 <p class="ml-4 text-[8px] font-black text-zinc-600 uppercase tracking-widest">Nueva contraseña</p>
-                <input id="recovery-new-password" type="password" placeholder="Mínimo 6 caracteres" class="auth-input text-lg tracking-[0.3em]">
+                <input id="recovery-new-password" type="password" placeholder="Mínimo 8 caracteres" class="auth-input text-lg tracking-[0.3em]">
             </div>
             <button onclick="resetPassword()" class="w-full py-6 bg-white text-black rounded-2xl font-black text-[10px] uppercase tracking-[0.5em] hover:bg-[#a855f7] hover:text-white transition-all shadow-2xl active:scale-95">
                 Restablecer Acceso
@@ -268,8 +268,8 @@
             SGRouter.showToast('Introduce el código de 6 dígitos', 'error');
             return;
         }
-        if (!newPassword || newPassword.length < 6) {
-            SGRouter.showToast('La contraseña debe tener mínimo 6 caracteres', 'error');
+        if (!newPassword || newPassword.length < 8) {
+            SGRouter.showToast('La contraseña debe tener mínimo 8 caracteres', 'error');
             return;
         }
 

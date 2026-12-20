@@ -525,7 +525,7 @@ function removeLastPlayer() {
                     <div class="flex items-center gap-2 mb-2">
                         <span style="font-size:18px">${p.emoji}</span>
                         <div>
-                            <p style="font-size:11px;font-weight:900;color:${p.color}">${p.name}</p>
+                            <p style="font-size:11px;font-weight:900;color:${p.color}">${esc(p.name)}</p>
                             <p style="font-size:9px;color:rgba(255,255,255,0.4)">${i===currentPlayer?'▶ TURNO':'EN ESPERA'}</p>
                         </div>
                     </div>
@@ -627,7 +627,7 @@ function removeLastPlayer() {
             const logEl = document.getElementById('sessionLog');
             logEl.innerHTML = log.map((l, i) => `
                 <div class="flex items-center gap-2 py-1" style="border-bottom:${i < log.length-1?'1px solid rgba(255,255,255,0.04)':'none'}">
-                    <span style="font-size:11px;color:rgba(255,255,255,0.5)">${l}</span>
+                    <span style="font-size:11px;color:rgba(255,255,255,0.5)">${esc(l)}</span>
                 </div>
             `).join('');
         }
@@ -759,7 +759,7 @@ function removeLastPlayer() {
                                 }).then(r => r.json());
 
                                 if (res?.success && res.groups?.length > 0) {
-                                   sel.innerHTML = res.groups.map(g => `<option value="${g.id}">${g.name}</option>`).join('');
+                                   sel.innerHTML = res.groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
                                    await onDartsGroupChange(res.groups[0].id);
                                 } else {
                                   sel.innerHTML = '<option value="">Sin grupos — crea uno primero</option>';

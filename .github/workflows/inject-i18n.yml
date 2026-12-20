@@ -34,7 +34,7 @@ jobs:
           done
 
       - name: Inject data-i18n attributes
-        run: node scripts/inject-data-i18n.js
+        run: node .github/workflows/scripts/inject-data-i18n.js
 
       - name: Commit and push
         run: |

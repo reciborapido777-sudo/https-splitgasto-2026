@@ -37,6 +37,7 @@
     <!-- Desktop Frame Fix: makes fixed elements behave on desktop -->
     <script src="engine/desktop-fix.js" defer></script>
     <script src="engine/router.js" defer></script>
+    <script src="engine/auth.js"></script>
     <script src="engine/i18n.js" defer></script>
 </head>
 <body class="app-shell pb-10">
@@ -130,37 +131,82 @@
     </div>
 
     <script>
-        // Leer parámetros de URL (viene desde groups.html)
+        // Leer parámetros de URL (viene desde groups.html o /join/<código>)
         const urlParams = new URLSearchParams(window.location.search);
         const inviteEmail = urlParams.get('email') || '';
         const inviteGroupId = urlParams.get('groupId') || '';
+        const incomingInviteCode = (urlParams.get('code') || urlParams.get('inviteCode') || '').trim().toUpperCase();
 
-        // Generar código único basado en groupId + email (no necesita DB)
-        const inviteCode = inviteGroupId 
-            ? 'SG-' + btoa(inviteGroupId + ':' + inviteEmail).replace(/[^a-zA-Z0-9]/g, '').substring(0, 12).toUpperCase()
-            : 'SPLIT-4520';
+        let inviteCode = incomingInviteCode || '';
+        let inviteLink = '';
+        let inviteMsg = '';
 
-        // Link de registro que une automáticamente al grupo
-        const inviteLink = inviteGroupId && inviteEmail
-            ? `https://splitgasto.com/auth-register.html?inviteGroup=${encodeURIComponent(inviteGroupId)}&inviteEmail=${encodeURIComponent(inviteEmail)}&code=${inviteCode}`
-            : `https://splitgasto.com/join/${inviteCode}`;
+        function buildInviteLinks() {
+            if (!inviteCode) {
+                inviteLink = 'https://splitgasto.com/auth-register.html';
+                inviteMsg = '¡Únete a SplitGasto y divide gastos sin dramas!';
+                return;
+            }
+            const params = new URLSearchParams();
+            params.set('inviteCode', inviteCode);
+            if (inviteEmail) params.set('inviteEmail', inviteEmail);
+            inviteLink = `https://splitgasto.com/auth-register.html?${params.toString()}`;
+            inviteMsg = inviteEmail
+                ? `¡Hola! Te invito a unirte a mi grupo en SplitGasto. Regístrate aquí y entrarás automáticamente: ${inviteLink}`
+                : `¡Únete a SplitGasto y divide gastos sin dramas! Usa mi código ${inviteCode} → ${inviteLink}`;
+        }
 
-        const inviteMsg = inviteEmail
-            ? `¡Hola! Te invito a unirte a mi grupo en SplitGasto. Regístrate aquí y entrarás automáticamente: ${inviteLink}`
-            : `¡Únete a SplitGasto y divide gastos sin dramas! Usa mi código ${inviteCode} → ${inviteLink}`;
+        function renderInviteCode() {
+            buildInviteLinks();
+            const codeEl = document.querySelector('.code-box p.text-3xl');
+            if (codeEl) {
+                codeEl.textContent = inviteCode || 'Sin código';
+                codeEl.classList.remove('text-3xl', 'tracking-widest');
+                codeEl.classList.add('text-base', 'break-all');
+            }
+            const linkBtn = document.querySelector('.share-btn:last-child .text-zinc-500');
+            if (linkBtn && inviteCode) linkBtn.textContent = inviteLink.replace('https://', '');
+        }
+        renderInviteCode();
+
+        // Pide al servidor un código de invitación real (caduca a los 7 días) para el grupo indicado
+        async function loadServerInviteCode() {
+            if (!inviteGroupId || inviteCode) return;
+            try {
+                if (!window.SGAuth || !SGAuth.isLoggedIn()) return;
+                const token = SGAuth.getToken();
+                const res = await fetch(`/api/db/group-invite?groupId=${encodeURIComponent(inviteGroupId)}`, {
+                    headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+                    cache: 'no-store'
+                });
+                const data = await res.json();
+                if (data && data.success && data.code) {
+                    inviteCode = data.code;
+                    renderInviteCode();
+                }
+            } catch (e) { console.warn('[Invite] No se pudo obtener el código:', e); }
+        }
 
         // Actualizar UI con datos reales
         document.addEventListener('DOMContentLoaded', () => {
             if (inviteEmail) {
                 const subtitle = document.querySelector('.glass-panel p.text-zinc-500');
-                if (subtitle) subtitle.innerHTML = `Invitación para: <strong class="text-white">${inviteEmail}</strong><br>Se unirá automáticamente al grupo al registrarse.`;
+                if (subtitle) {
+                    subtitle.textContent = '';
+                    subtitle.appendChild(document.createTextNode('Invitación para: '));
+                    const strong = document.createElement('strong');
+                    strong.className = 'text-white';
+                    strong.textContent = inviteEmail;
+                    subtitle.appendChild(strong);
+                    subtitle.appendChild(document.createElement('br'));
+                    subtitle.appendChild(document.createTextNode('Se unirá automáticamente al grupo al registrarse.'));
+                }
             }
-            // Actualizar link visible
-            const linkBtn = document.querySelector('.share-btn:last-child .text-zinc-500');
-            if (linkBtn && inviteGroupId) linkBtn.textContent = inviteLink.replace('https://', '');
+            loadServerInviteCode();
         });
 
         function copyCode() {
+            if (!inviteCode) { SGRouter.showToast('Inicia sesión y abre tu grupo para generar un código', 'warning'); return; }
             navigator.clipboard.writeText(inviteCode).then(() => {
                 SGRouter.showToast('Código copiado 📋', 'success');
             }).catch(() => {
@@ -168,14 +214,17 @@
             });
         }
         function copyLink() {
+            buildInviteLinks();
             navigator.clipboard.writeText(inviteLink).then(() => {
                 SGRouter.showToast('Enlace copiado 🔗', 'success');
             }).catch(() => SGRouter.showToast('¡Link copiado!', 'success'));
         }
         function shareWhatsApp() {
+            buildInviteLinks();
             window.open(`https://wa.me/?text=${encodeURIComponent(inviteMsg)}`, '_blank');
         }
         function shareGeneral() {
+            buildInviteLinks();
             if (navigator.share) {
                 navigator.share({ title: 'SplitGasto', text: inviteMsg, url: inviteLink });
             } else {

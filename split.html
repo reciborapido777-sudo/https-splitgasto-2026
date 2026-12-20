@@ -214,7 +214,7 @@ async function initSplit() {
   }
 
   if (sel) {
-    sel.innerHTML = _splitGroups.map(g => `<option value="${g.id}">${g.name}</option>`).join('');
+    sel.innerHTML = _splitGroups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('');
   }
 
   const params = new URLSearchParams(window.location.search);
@@ -288,8 +288,10 @@ async function loadGroupData(groupId) {
 
     if (contEl) contEl.innerHTML = members.map((m, i) => {
       const isMe     = String(m.id) === String(myUid);
-      const name     = isMe ? (m.name || t('split.you', null, 'Tú')) : (m.name || t('split.partner', null, 'Socio') + ' ' + (i+1));
-      const initials = name.slice(0,2).toUpperCase();
+      const rawName  = isMe ? (m.name || t('split.you', null, 'Tú')) : (m.name || t('split.partner', null, 'Socio') + ' ' + (i+1));
+      const name     = esc(rawName);
+      const nameForJs = esc(String(rawName).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' '));
+      const initials = esc(rawName.slice(0,2).toUpperCase());
       const color    = colors[i % colors.length];
       const bal      = parseFloat(balancesRaw[m.id]) || 0;
       const balSign  = bal >= 0 ? '+' : '';
@@ -302,15 +304,15 @@ async function loadGroupData(groupId) {
       const canAddExpense = !canLiquidate;
 
       // Escapar comillas simples para evitar romper el onclick inline
-      const safeGroupId = String(group.id).replace(/'/g, "\\'");
-      const safeMemberId = String(m.id).replace(/'/g, "\\'");
+      const safeGroupId = esc(String(group.id).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+      const safeMemberId = esc(String(m.id).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
       const safeAmount = Math.abs(bal).toFixed(2);
 
       return `
         <div class="participant-row flex flex-col sm:flex-row sm:items-center justify-between p-5 glass-panel rounded-2xl border-white/5 gap-4" ${canLiquidate ? `onclick="goToLiquidation('${safeGroupId}','${safeMemberId}','${safeAmount}')"` : canAddExpense ? `onclick="sessionStorage.setItem('sg_selected_group','${safeGroupId}');SGRouter.navigate('add-expense','split')"` : ''}>
           <div class="flex items-center gap-4 min-w-0">
             <div class="avatar-img size-10 rounded-xl border flex items-center justify-center font-black text-sm transition-all flex-shrink-0 overflow-hidden relative"
-                 style="background:${color}22;color:${color};border-color:${color}33">${initials}${m.avatar_url ? `<img src="${m.avatar_url}" class="absolute inset-0 w-full h-full object-cover" alt="${name}" onerror="this.style.display='none'"/>` : ''}</div>
+                 style="background:${color}22;color:${color};border-color:${color}33">${initials}${m.avatar_url ? `<img src="${esc(m.avatar_url)}" class="absolute inset-0 w-full h-full object-cover" alt="${name}" onerror="this.style.display='none'"/>` : ''}</div>
             <div class="min-w-0">
               <p class="text-[8px] font-black text-zinc-500 uppercase tracking-widest leading-none">${roleLabel}</p>
               <p class="text-xs font-black uppercase text-white truncate">${name}</p>
@@ -335,7 +337,7 @@ async function loadGroupData(groupId) {
                 ${t('split.settle', null, 'Liquidar')}
               </button>` : ''}
               ${canRemove ? `
-              <button onclick="removeMemberFromGroup('${safeGroupId}','${safeMemberId}','${name.replace(/'/g, "\\'")}')"
+              <button onclick="removeMemberFromGroup('${safeGroupId}','${safeMemberId}','${nameForJs}')"
                 class="size-8 flex items-center justify-center rounded-xl transition-all hover:bg-red-500/20 flex-shrink-0"
                 title="${t('split.removeMemberTitle', null, 'Eliminar miembro')}" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.15)">
                 <span class="material-icons-round text-red-400 text-sm">person_remove</span>
@@ -356,7 +358,7 @@ function _closeSplitModal(id) { const el = document.getElementById(id); if (el) 
 function removeMemberFromGroup(groupId, memberId, memberName) {
   const modalId = 'remove-member-modal';
   _closeSplitModal(modalId);
-  const safeName = String(memberName).replace(/</g, '&lt;');
+  const safeName = esc(memberName);
   const modal = document.createElement('div');
   modal.id = modalId;
   modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px)';

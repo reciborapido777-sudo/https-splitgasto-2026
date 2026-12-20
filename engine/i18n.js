@@ -950,7 +950,7 @@ const translations = {
     'recurring.creating': 'Creating...',
     'recurring.created': 'Recurring expense created ✓',
     'recurring.deleted': 'Recurring expense deleted'
-  }
+  },
   fr: {
     'settings.title': 'Paramètres',
     'settings.edit': 'Modifier',
@@ -1423,7 +1423,7 @@ const translations = {
     'recurring.creating': 'Création en cours...',
     'recurring.created': 'Dépense récurrente créée ✓',
     'recurring.deleted': 'Dépense récurrente supprimée'
-  } 
+  },
   de: {
     'settings.title': 'Einstellungen',
     'settings.edit': 'Bearbeiten',
@@ -1896,7 +1896,7 @@ const translations = {
     'recurring.creating': 'Wird erstellt...',
     'recurring.created': 'Wiederkehrende Ausgabe erstellt ✓',
     'recurring.deleted': 'Wiederkehrende Ausgabe gelöscht',
-  }
+  },
   zh: {
     'settings.title': '设置',
     'settings.edit': '编辑',
@@ -2345,7 +2345,7 @@ const translations = {
     'recurring.creating': '创建中...',
     'recurring.created': '定期支出已创建 ✓',
     'recurring.deleted': '定期支出已删除'
-  }
+  },
   ja: {
     'settings.title': '設定',
     'settings.edit': '編集',

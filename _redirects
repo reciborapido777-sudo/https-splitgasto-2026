@@ -5,8 +5,8 @@
 # ─────────────────────────────────────────────────────────────────
 
 # ── Auth ──────────────────────────────────────────────────────────
-/auth                  /auth.html                200
-/login                 /auth.html                200
+/auth                  /auth-login.html          200
+/login                 /auth-login.html          200
 /register              /register.html            200
 /signup                /register.html            200
 
@@ -43,6 +43,7 @@
 # ── Social ────────────────────────────────────────────────────────
 /friends               /friends.html             200
 /invite                /invite.html              200
+/join/*                /invite.html?code=:splat  200
 
 # ── Info pages ────────────────────────────────────────────────────
 /legal                 /legal.html               200
