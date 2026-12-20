@@ -6,7 +6,7 @@
     <title>Scanner Alpha 2026 | Perímetro Limpio</title>
     
     <link rel="stylesheet" href="engine/global.css">
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="engine/tailwind.css">
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
     
     <style>
@@ -106,10 +106,10 @@
             <span class="material-icons-round text-white text-3xl">close</span>
         </button>
         <div class="flex flex-col items-end">
-            <p class="text-[10px] font-black text-[#13ecd6] uppercase tracking-[0.5em] mb-1 leading-none" data-i18n="scanner.aiVision">AI Vision Alpha</p>
+            <p class="text-[10px] font-black text-[#13ecd6] uppercase tracking-[0.5em] mb-1 leading-none" data-i18n="scanner.aiVision">Escáner IA</p>
             <div class="flex items-center gap-2 px-3 py-1 bg-[#a855f7]/10 rounded-full border border-[#a855f7]/20">
                 <span class="material-icons-round text-[#a855f7] text-[10px]">verified_user</span>
-                <p class="text-[8px] font-black text-zinc-500 uppercase tracking-widest leading-none" data-i18n="scanner.encryption">Cifrado AES-256</p>
+                <p class="text-[8px] font-black text-zinc-500 uppercase tracking-widest leading-none" data-i18n="scanner.encryption">Cifrado TLS</p>
             </div>
         </div>
     </header>
@@ -130,13 +130,8 @@
     </main>
 
     <footer class="ui-layer p-10 flex flex-col items-center gap-10 reveal-node" style="animation-delay: 0.2s">
-        <div class="flex justify-between items-center w-full max-w-sm px-4">
-        <button id="flash-btn" onclick="toggleFlash()" class="flex flex-col items-center gap-3 opacity-30 hover:opacity-100 transition-all active:scale-90">
-            <span class="material-icons-round text-3xl text-white">flash_on</span>
-            <span class="text-[9px] font-black uppercase tracking-widest text-zinc-600" data-i18n="scanner.flash">Flash</span>
-        </button>
-
-            <button onclick="SGRouter.navigate('receipt', 'scanner')" class="size-24 shutter-alpha rounded-full flex items-center justify-center border-8 border-black/30 group" title="Abrir cámara">
+        <div class="flex justify-center items-center w-full max-w-sm px-4 gap-16">
+            <button onclick="SGRouter.navigate('receipt', 'scanner')" class="size-24 shutter-alpha rounded-full flex items-center justify-center border-8 border-black/30 group" title="Abre la cámara o elige una foto">
                 <div class="size-20 rounded-full border-2 border-white/20 flex items-center justify-center">
                     <span class="material-icons-round text-black text-4xl">photo_camera</span>
                 </div>
@@ -147,7 +142,7 @@
                 <span class="text-[9px] font-black uppercase tracking-widest text-zinc-600" data-i18n="scanner.gallery">Galería</span>
             </button>
         </div>
-        <p class="text-[10px] font-black text-zinc-700 uppercase tracking-[0.5em]"><span data-i18n="scanner.digitalization">Digitalización de</span> <span class="text-[#13ecd6]" data-i18n="scanner.militaryGrade">Grado Militar</span></p>
+        <p class="text-[10px] font-black text-zinc-700 uppercase tracking-[0.5em]"><span data-i18n="scanner.digitalization">Almacenamiento</span> <span class="text-[#13ecd6]" data-i18n="scanner.militaryGrade">Seguro</span></p>
     </footer>
 
     
@@ -179,29 +174,8 @@
     </nav>
 
       <script>
-      var flashOn = false;
-
-    function toggleFlash() {
-        flashOn = !flashOn;
-        var btn = document.getElementById('flash-btn');
-        var label = btn.querySelector('span:last-child');
-        if (flashOn) {
-            btn.classList.remove('opacity-30');
-            btn.classList.add('opacity-100');
-            label.textContent = t('scanner.flashOn', null, 'Flash ON');
-            sessionStorage.setItem('sg_flash', 'on');
-            SGRouter.showToast(t('scanner.flashActivated', null, 'Flash activado — se aplicará al abrir cámara'), 'info');
-        } else {
-            btn.classList.remove('opacity-100');
-            btn.classList.add('opacity-30');
-            label.textContent = t('scanner.flash', null, 'Flash');
-            sessionStorage.removeItem('sg_flash');
-            SGRouter.showToast(t('scanner.flashDeactivated', null, 'Flash desactivado'), 'info');
-        }
-    }
-
     function openGallery() {
-        // Navegar a receipt-view en modo galería
+        // La captura y subida reales se hacen en receipt-view (cámara o galería)
         SGRouter.navigate('receipt', 'scanner');
     }
     </script>

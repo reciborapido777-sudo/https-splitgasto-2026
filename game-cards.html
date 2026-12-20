@@ -4,7 +4,7 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>La Carta Más Alta | SplitGasto 2026</title>
-<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="engine/tailwind.css">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet"/>
 <link rel="stylesheet" href="engine/global.css"/>
@@ -191,7 +191,7 @@
   <div id="tapete">
     <p class="text-xs font-bold uppercase tracking-widest opacity-40 text-center mb-4">Mesa de Juego</p>
     <div id="cards-grid" class="flex justify-center gap-4 flex-wrap min-h-[180px] items-center">
-      <p id="deal-prompt" class="text-sm opacity-30">Pulsa "Repartir" para comenzar</p>
+      <p id="deal-prompt-inner" class="text-sm opacity-30">Pulsa "Repartir" para comenzar</p>
     </div>
   </div>
 
@@ -415,7 +415,7 @@ function nextRound() {
   flippedCards.clear();
   dealtCards = [];
   document.getElementById('result-box').classList.add('hidden');
-  document.getElementById('cards-grid').innerHTML = '<p id="deal-prompt" class="text-sm opacity-30">Pulsa "Repartir" para comenzar</p>';
+  document.getElementById('cards-grid').innerHTML = '<p id="deal-prompt-inner" class="text-sm opacity-30">Pulsa "Repartir" para comenzar</p>';
   document.getElementById('deal-btn').innerHTML = '<span class="flex items-center justify-center gap-2"><span class="material-icons-round">style</span>REPARTIR CARTAS</span>';
   updateStats();
 }

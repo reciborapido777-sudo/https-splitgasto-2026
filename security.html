@@ -6,7 +6,7 @@
     <title>Seguridad Alpha | SplitGasto 2026</title>
     
     <link rel="stylesheet" href="engine/global.css">
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="engine/tailwind.css">
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
     
     <style>
@@ -101,6 +101,8 @@
 
     <script src="engine/desktop-fix.js" defer></script>
     <script src="engine/router.js" defer></script>
+    <script src="engine/auth.js"></script>
+    <script src="engine/api.js"></script>
     <script src="engine/i18n.js" defer></script>
 </head>
 <body class="app-shell pb-32">
@@ -119,21 +121,21 @@
                     <h1 class="text-2xl font-black font-['Space_Grotesk'] tracking-tighter uppercase italic text-[#a855f7] leading-none" data-i18n="security.header.title">Blindaje</h1>
                 </div>
             </div>
-            <div class="security-status animate-pulse" data-i18n="security.header.status">AES-256 Activo</div>
+            <div class="security-status animate-pulse" data-i18n="security.header.status">HTTPS/TLS activo</div>
         </header>
 
         <!-- Score de seguridad -->
         <section class="glass-panel p-8 sm:p-10 rounded-[3rem] border-[#a855f7]/10 flex flex-col sm:flex-row items-center gap-8 reveal-node">
             <div class="score-ring shrink-0">
-                <span class="score-value">85</span>
+                <span class="score-value">ON</span>
             </div>
             <div class="text-center sm:text-left space-y-2 flex-1">
-                <p class="text-[9px] font-black text-zinc-600 uppercase tracking-[0.5em]" data-i18n="security.score.label">Índice de Seguridad Alpha</p>
-                <h2 class="text-2xl font-black font-['Space_Grotesk'] uppercase italic" data-i18n="security.score.title">Nivel Élite</h2>
-                <p class="text-xs text-zinc-500" data-i18n="security.score.desc">Tu cuenta está protegida con los más altos estándares de seguridad. Activa la verificación en 2 pasos para llegar al 100%.</p>
+                <p class="text-[9px] font-black text-zinc-600 uppercase tracking-[0.5em]" data-i18n="security.score.label">Protección de la cuenta</p>
+                <h2 class="text-2xl font-black font-['Space_Grotesk'] uppercase italic" data-i18n="security.score.title">Protección activa</h2>
+                <p class="text-xs text-zinc-500" data-i18n="security.score.desc">Sesión con token revocable, contraseña con hash PBKDF2 reforzado y tráfico cifrado con HTTPS/TLS.</p>
             </div>
             <div class="shrink-0">
-                <span class="px-4 py-2 bg-[#13ecd6]/10 text-[#13ecd6] text-[8px] font-black uppercase rounded-full border border-[#13ecd6]/20 tracking-widest" data-i18n="security.score.badge">Verificado</span>
+                <span class="px-4 py-2 bg-[#13ecd6]/10 text-[#13ecd6] text-[8px] font-black uppercase rounded-full border border-[#13ecd6]/20 tracking-widest" data-i18n="security.score.badge">Activo</span>
             </div>
         </section>
 
@@ -141,69 +143,56 @@
         <section class="glass-panel p-8 sm:p-12 rounded-[3rem] border-[#a855f7]/10 space-y-2 reveal-node" style="animation-delay: 0.1s">
             <p class="text-[9px] font-black text-zinc-600 uppercase tracking-[0.5em] pb-4" data-i18n="security.controls.label">Controles Activos</p>
 
-            <!-- Biometría -->
             <div class="security-row">
                 <div class="flex items-center gap-5">
                     <div class="size-11 rounded-2xl bg-[#a855f7]/10 border border-[#a855f7]/20 flex items-center justify-center">
-                        <span class="material-icons-round text-[#a855f7]">fingerprint</span>
+                        <span class="material-icons-round text-[#a855f7]">key</span>
                     </div>
                     <div class="space-y-0.5">
-                        <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="security.controls.biometric.title">Desbloqueo Biométrico</h4>
-                        <p class="text-[9px] text-zinc-600 uppercase tracking-widest" data-i18n="security.controls.biometric.desc">FaceID / Huella Dactilar</p>
+                        <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="security.controls.biometric.title">Sesión con token</h4>
+                        <p class="text-[9px] text-zinc-600 uppercase tracking-widest" data-i18n="security.controls.biometric.desc">Caducidad de 7 días · revocada al cerrar sesión</p>
                     </div>
                 </div>
-                <div class="toggle-box toggle-active" 
-                     onclick="this.classList.toggle('toggle-active'); SGRouter.showToast('Biometría actualizada', 'success')">
-                    <div class="toggle-knob"></div>
-                </div>
+                <span class="px-3 py-1 bg-[#13ecd6]/10 text-[#13ecd6] text-[7px] font-black uppercase rounded-full border border-[#13ecd6]/20 tracking-widest" data-i18n="security.controls.vault.badge">Activo</span>
             </div>
 
-            <!-- 2FA -->
             <div class="security-row">
                 <div class="flex items-center gap-5">
                     <div class="size-11 rounded-2xl bg-[#13ecd6]/10 border border-[#13ecd6]/20 flex items-center justify-center">
                         <span class="material-icons-round text-[#13ecd6]">verified_user</span>
                     </div>
                     <div class="space-y-0.5">
-                        <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="security.controls.2fa.title">Verificación 2 Pasos</h4>
-                        <p class="text-[9px] text-zinc-600 uppercase tracking-widest" data-i18n="security.controls.2fa.desc">SMS / App Authenticator</p>
+                        <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="security.controls.2fa.title">Contraseña segura</h4>
+                        <p class="text-[9px] text-zinc-600 uppercase tracking-widest" data-i18n="security.controls.2fa.desc">Mínimo 8 caracteres · PBKDF2 con pepper</p>
                     </div>
                 </div>
-                <div class="toggle-box" 
-                     onclick="this.classList.toggle('toggle-active'); SGRouter.showToast('2FA: Configura en ajustes', 'info')">
-                    <div class="toggle-knob"></div>
-                </div>
+                <span class="px-3 py-1 bg-[#13ecd6]/10 text-[#13ecd6] text-[7px] font-black uppercase rounded-full border border-[#13ecd6]/20 tracking-widest" data-i18n="security.controls.vault.badge">Activo</span>
             </div>
 
-            <!-- Notificaciones de acceso -->
             <div class="security-row">
                 <div class="flex items-center gap-5">
                     <div class="size-11 rounded-2xl bg-[#FF9D42]/10 border border-[#FF9D42]/20 flex items-center justify-center">
-                        <span class="material-icons-round text-[#FF9D42]">notifications_active</span>
+                        <span class="material-icons-round text-[#FF9D42]">mark_email_read</span>
                     </div>
                     <div class="space-y-0.5">
-                        <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="security.controls.alerts.title">Alertas de Acceso</h4>
-                        <p class="text-[9px] text-zinc-600 uppercase tracking-widest" data-i18n="security.controls.alerts.desc">Notificación en cada login</p>
+                        <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="security.controls.alerts.title">Verificación de email</h4>
+                        <p class="text-[9px] text-zinc-600 uppercase tracking-widest" data-i18n="security.controls.alerts.desc">Enlace de un solo uso · caduca en 24 h</p>
                     </div>
                 </div>
-                <div class="toggle-box toggle-active" 
-                     onclick="this.classList.toggle('toggle-active'); SGRouter.showToast('Alertas de acceso actualizadas', 'success')">
-                    <div class="toggle-knob"></div>
-                </div>
+                <span class="px-3 py-1 bg-[#13ecd6]/10 text-[#13ecd6] text-[7px] font-black uppercase rounded-full border border-[#13ecd6]/20 tracking-widest" data-i18n="security.controls.vault.badge">Activo</span>
             </div>
 
-            <!-- Cifrado de Bóveda -->
             <div class="security-row">
                 <div class="flex items-center gap-5">
                     <div class="size-11 rounded-2xl bg-[#a855f7]/10 border border-[#a855f7]/20 flex items-center justify-center">
                         <span class="material-icons-round text-[#a855f7]">lock</span>
                     </div>
                     <div class="space-y-0.5">
-                        <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="security.controls.vault.title">Cifrado Bóveda</h4>
-                        <p class="text-[9px] text-zinc-600 uppercase tracking-widest" data-i18n="security.controls.vault.desc">AES-256 · Siempre activo</p>
+                        <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="security.controls.vault.title">Tráfico cifrado</h4>
+                        <p class="text-[9px] text-zinc-600 uppercase tracking-widest" data-i18n="security.controls.vault.desc">HTTPS/TLS · Gestionado por Cloudflare</p>
                     </div>
                 </div>
-                <span class="px-3 py-1 bg-[#13ecd6]/10 text-[#13ecd6] text-[7px] font-black uppercase rounded-full border border-[#13ecd6]/20 tracking-widest" data-i18n="security.controls.vault.badge">Forzado</span>
+                <span class="px-3 py-1 bg-[#13ecd6]/10 text-[#13ecd6] text-[7px] font-black uppercase rounded-full border border-[#13ecd6]/20 tracking-widest" data-i18n="security.controls.vault.badge">Activo</span>
             </div>
         </section>
 
@@ -211,57 +200,16 @@
         <section class="glass-panel p-8 rounded-[3rem] space-y-5 reveal-node" style="animation-delay: 0.15s">
             <p class="text-[9px] font-black text-zinc-600 uppercase tracking-[0.5em]" data-i18n="security.credentials.label">Credenciales</p>
             <div class="flex flex-col sm:flex-row gap-4">
-                <button onclick="SGRouter.showToast('Enlace de cambio enviado a tu correo', 'success')" 
+                <button onclick="openChangePasswordModal()" 
                         class="flex-1 py-5 glass-panel rounded-2xl font-black text-xs uppercase tracking-widest text-zinc-300 hover:text-white hover:bg-white/5 transition-all active:scale-95 flex items-center justify-center gap-3">
                     <span class="material-icons-round text-[#a855f7]">key</span>
                     <span data-i18n="security.credentials.changepass">Cambiar Contraseña</span>
                 </button>
-                <button onclick="SGRouter.showToast('Sesiones cerradas en todos los dispositivos', 'success')" 
+                <button onclick="closeAllSessions()" 
                         class="flex-1 py-5 glass-panel rounded-2xl font-black text-xs uppercase tracking-widest text-zinc-500 hover:text-red-400 hover:border-red-500/20 transition-all active:scale-95 flex items-center justify-center gap-3">
                     <span class="material-icons-round">logout</span>
                     <span data-i18n="security.credentials.closesessions">Cerrar Todas las Sesiones</span>
                 </button>
-            </div>
-        </section>
-
-        <!-- Log de auditoría -->
-        <section class="glass-panel p-8 sm:p-12 rounded-[3rem] space-y-6 reveal-node" style="animation-delay: 0.2s">
-            <div class="flex items-center justify-between">
-                <div class="flex items-center gap-3">
-                    <span class="material-icons-round text-zinc-600">history</span>
-                    <p class="text-[10px] font-black text-zinc-500 uppercase tracking-[0.4em]" data-i18n="security.log.title">Log de Auditoría</p>
-                </div>
-                <span class="text-[8px] font-black text-zinc-700 uppercase tracking-widest" data-i18n="security.log.period">Últimos 7 días</span>
-            </div>
-            <div class="space-y-0">
-                <div class="log-entry">
-                    <div class="flex items-center gap-3">
-                        <span class="size-2 bg-[#13ecd6] rounded-full shadow-[0_0_8px_#13ecd6]"></span>
-                        <p class="text-[10px] font-bold uppercase tracking-widest" data-i18n="security.log.entry1">Conexión Exitosa · Madrid, ES</p>
-                    </div>
-                    <p class="text-[9px] font-black text-zinc-700 uppercase" data-i18n="security.log.time1">Hoy, 04:00</p>
-                </div>
-                <div class="log-entry">
-                    <div class="flex items-center gap-3">
-                        <span class="size-2 bg-[#a855f7] rounded-full shadow-[0_0_8px_#a855f7]"></span>
-                        <p class="text-[10px] font-bold uppercase tracking-widest" data-i18n="security.log.entry2">Cifrado Bóveda Sincronizado</p>
-                    </div>
-                    <p class="text-[9px] font-black text-zinc-700 uppercase" data-i18n="security.log.time2">Ayer, 23:15</p>
-                </div>
-                <div class="log-entry">
-                    <div class="flex items-center gap-3">
-                        <span class="size-2 bg-[#FF9D42] rounded-full shadow-[0_0_8px_#FF9D42]"></span>
-                        <p class="text-[10px] font-bold uppercase tracking-widest" data-i18n="security.log.entry3">Cambio de Configuración</p>
-                    </div>
-                    <p class="text-[9px] font-black text-zinc-700 uppercase" data-i18n="security.log.time3">12 Mar, 18:30</p>
-                </div>
-                <div class="log-entry">
-                    <div class="flex items-center gap-3">
-                        <span class="size-2 bg-zinc-600 rounded-full"></span>
-                        <p class="text-[10px] font-bold uppercase tracking-widest text-zinc-600" data-i18n="security.log.entry4">Sesión Cerrada · Safari iOS</p>
-                    </div>
-                    <p class="text-[9px] font-black text-zinc-700 uppercase" data-i18n="security.log.time4">11 Mar, 09:00</p>
-                </div>
             </div>
         </section>
 
@@ -292,6 +240,55 @@
             </button>
         </div>
     </nav>
+
+    <script>
+    function openChangePasswordModal() {
+        const mid = 'change-password-modal';
+        const existing = document.getElementById(mid); if (existing) existing.remove();
+        const m = document.createElement('div');
+        m.id = mid;
+        m.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.8);backdrop-filter:blur(8px)';
+        m.innerHTML = `<div style="background:#111;border:1px solid rgba(255,255,255,0.1);border-radius:24px;padding:24px;max-width:360px;width:90%">
+          <h3 style="font-size:15px;font-weight:800;margin-bottom:14px;text-align:center">${t('security.credentials.changepass', null, 'Cambiar Contraseña')}</h3>
+          <input id="cp-current" type="password" autocomplete="current-password" placeholder="${t('security.credentials.current', null, 'Contraseña actual')}" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:14px;color:white;padding:12px 14px;width:100%;margin-bottom:10px;box-sizing:border-box"/>
+          <input id="cp-new" type="password" autocomplete="new-password" placeholder="${t('security.credentials.new', null, 'Nueva contraseña (mín. 8)')}" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:14px;color:white;padding:12px 14px;width:100%;margin-bottom:14px;box-sizing:border-box"/>
+          <div style="display:flex;gap:10px">
+            <button onclick="document.getElementById('${mid}').remove()" style="flex:1;padding:11px;border-radius:14px;border:1px solid rgba(255,255,255,0.1);background:transparent;color:#999;font-weight:700">${t('common.cancel', null, 'Cancelar')}</button>
+            <button id="cp-submit" onclick="submitChangePassword()" style="flex:1;padding:11px;border-radius:14px;border:none;background:#13ecd6;color:#000;font-weight:800">${t('security.credentials.save', null, 'Guardar')}</button>
+          </div>
+        </div>`;
+        document.body.appendChild(m);
+    }
+
+    async function submitChangePassword() {
+        const cur = document.getElementById('cp-current')?.value || '';
+        const nw = document.getElementById('cp-new')?.value || '';
+        if (!cur || !nw) { SGRouter.showToast(t('security.credentials.fill', null, 'Rellena ambos campos'), 'warning'); return; }
+        if (nw.length < 8) { SGRouter.showToast(t('security.credentials.min', null, 'La contraseña debe tener al menos 8 caracteres'), 'warning'); return; }
+        const btn = document.getElementById('cp-submit'); if (btn) btn.disabled = true;
+        try {
+            const res = await SGApi.changePassword(cur, nw);
+            if (res && res.success) {
+                SGRouter.showToast(t('security.credentials.changed', null, 'Contraseña actualizada'), 'success');
+                document.getElementById('change-password-modal')?.remove();
+            } else {
+                SGRouter.showToast(res?.error || t('security.credentials.error', null, 'No se pudo cambiar la contraseña'), 'error');
+            }
+        } catch(e) {
+            SGRouter.showToast(t('error.connection', null, 'Error de conexión'), 'error');
+        }
+        if (btn) btn.disabled = false;
+    }
+
+    async function closeAllSessions() {
+        try {
+            const token = SGAuth.getToken();
+            if (token) await fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` }, keepalive: true }).catch(() => {});
+        } catch {}
+        SGRouter.showToast(t('security.credentials.closed', null, 'Sesiones cerradas en todos los dispositivos'), 'success');
+        SGAuth.logout();
+    }
+    </script>
 
     <script>
     if ('serviceWorker' in navigator) {

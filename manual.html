@@ -6,7 +6,7 @@
     <title>Manual Alpha | SplitGasto 2026</title>
     
     <link rel="stylesheet" href="engine/global.css">
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="engine/tailwind.css">
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
     
     <style>
@@ -121,7 +121,7 @@
                 <p class="text-[9px] font-black text-[#13ecd6] uppercase tracking-[0.5em]" data-i18n="manual.philosophy.label">Protocolo Core</p>
                 <h2 class="text-3xl font-black font-['Space_Grotesk'] uppercase italic text-gradient-cyan" data-i18n="manual.philosophy.title">¿Qué es SplitGasto?</h2>
                 <p class="text-base text-zinc-400 font-medium leading-relaxed" data-i18n="manual.philosophy.description">
-                    SplitGasto es una plataforma de <strong class="text-white">justicia financiera de élite</strong>. Divide gastos entre grupos de manera precisa, audita cada operación con IA y garantiza que nadie pague de más ni de menos. Sin discrepancias. Sin errores de redondeo.
+                    SplitGasto es una plataforma de <strong class="text-white">justicia financiera de élite</strong>. Divide gastos entre grupos de manera precisa y garantiza que nadie pague de más ni de menos. Sin discrepancias. Sin errores de redondeo.
                 </p>
             </div>
             <div class="grid md:grid-cols-3 gap-6 pt-4 border-t border-white/5">
@@ -135,7 +135,7 @@
                 </div>
                 <div class="blueprint-node orange space-y-2">
                     <h4 class="text-[10px] font-black uppercase tracking-widest text-white" data-i18n="manual.philosophy.feature3.title">Bóveda Digital</h4>
-                    <p class="text-xs text-zinc-500" data-i18n="manual.philosophy.feature3.desc">Todos tus tickets y recibos guardados con cifrado AES-256.</p>
+                    <p class="text-xs text-zinc-500" data-i18n="manual.philosophy.feature3.desc">Todos tus tickets y recibos guardados en tu archivo de la bóveda.</p>
                 </div>
             </div>
         </section>
@@ -151,7 +151,7 @@
                     <div class="size-10 shrink-0 rounded-2xl bg-[#13ecd6]/10 border border-[#13ecd6]/20 flex items-center justify-center text-[#13ecd6] font-black text-sm font-['Space_Grotesk']">1</div>
                     <div class="space-y-1">
                         <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="manual.steps.1.title">Crear Cuenta</h4>
-                        <p class="text-xs text-zinc-500" data-i18n="manual.steps.1.desc">Regístrate con tu correo o accede con Google/Apple. Tu cuenta queda cifrada desde el primer momento.</p>
+                        <p class="text-xs text-zinc-500" data-i18n="manual.steps.1.desc">Regístrate con tu correo y contraseña de al menos 8 caracteres. Te enviaremos un enlace para verificar tu email.</p>
                     </div>
                 </div>
                 <div class="step-card flex gap-5">
@@ -165,7 +165,7 @@
                     <div class="size-10 shrink-0 rounded-2xl bg-[#FF9D42]/10 border border-[#FF9D42]/20 flex items-center justify-center text-[#FF9D42] font-black text-sm font-['Space_Grotesk']">3</div>
                     <div class="space-y-1">
                         <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="manual.steps.3.title">Registrar Gasto</h4>
-                        <p class="text-xs text-zinc-500" data-i18n="manual.steps.3.desc">Escanea el ticket o añade el importe manualmente. La IA verifica y distribuye automáticamente entre los socios.</p>
+                        <p class="text-xs text-zinc-500" data-i18n="manual.steps.3.desc">Adjunta una foto del ticket o añade el importe manualmente. Tú eliges cómo repartirlo entre los socios.</p>
                     </div>
                 </div>
                 <div class="step-card flex gap-5">
@@ -210,21 +210,21 @@
                     <span class="material-icons-round text-[#13ecd6] text-2xl mt-0.5">document_scanner</span>
                     <div class="space-y-1">
                         <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="manual.features.scanner.title">Scanner (OCR Alpha)</h4>
-                        <p class="text-xs text-zinc-500" data-i18n="manual.features.scanner.desc">Escanea cualquier ticket físico. La IA extrae importe, fecha y concepto automáticamente con verificación de hash.</p>
+                        <p class="text-xs text-zinc-500" data-i18n="manual.features.scanner.desc">Adjunta una foto del ticket y la IA extrae importe, fecha y concepto automáticamente.</p>
                     </div>
                 </div>
                 <div class="flex items-start gap-5 p-5 rounded-2xl hover:bg-white/3 transition-all cursor-default">
                     <span class="material-icons-round text-[#a855f7] text-2xl mt-0.5">lock</span>
                     <div class="space-y-1">
                         <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="manual.features.vault.title">Bóveda (Vault)</h4>
-                        <p class="text-xs text-zinc-500" data-i18n="manual.features.vault.desc">Archivo permanente cifrado con AES-256 de todos tus recibos y evidencias financieras. Inmutable y seguro.</p>
+                        <p class="text-xs text-zinc-500" data-i18n="manual.features.vault.desc">Archivo de tus recibos y evidencias financieras, accesible desde la bóveda.</p>
                     </div>
                 </div>
                 <div class="flex items-start gap-5 p-5 rounded-2xl hover:bg-white/3 transition-all cursor-default">
                     <span class="material-icons-round text-[#FF9D42] text-2xl mt-0.5">query_stats</span>
                     <div class="space-y-1">
                         <h4 class="text-sm font-black uppercase tracking-wide" data-i18n="manual.features.analytics.title">Métricas (Analytics)</h4>
-                        <p class="text-xs text-zinc-500" data-i18n="manual.features.analytics.desc">Análisis de patrones de gasto por categoría, período y socio. Proyecciones con IA para optimizar tu economía.</p>
+                        <p class="text-xs text-zinc-500" data-i18n="manual.features.analytics.desc">Análisis de patrones de gasto por categoría, período y socio, con estimaciones basadas en tu historial.</p>
                     </div>
                 </div>
             </div>
@@ -243,7 +243,7 @@
                 </div>
                 <div class="faq-item py-5">
                     <p class="text-sm font-black uppercase tracking-wide text-white mb-2" data-i18n="manual.faq.q2.question">¿Mis datos financieros están seguros?</p>
-                    <p class="text-xs text-zinc-500" data-i18n="manual.faq.q2.answer">Sí. Cifrado AES-256 en reposo y TLS 1.3 en tránsito. Nunca vendemos datos. Cumplimiento total con GDPR.</p>
+                    <p class="text-xs text-zinc-500" data-i18n="manual.faq.q2.answer">Sí. El tráfico viaja cifrado con HTTPS/TLS y los datos se alojan en la infraestructura de Cloudflare. Nunca vendemos datos.</p>
                 </div>
                 <div class="faq-item py-5">
                     <p class="text-sm font-black uppercase tracking-wide text-white mb-2" data-i18n="manual.faq.q3.question">¿Se puede dividir desigualmente?</p>
@@ -251,7 +251,7 @@
                 </div>
                 <div class="faq-item py-5">
                     <p class="text-sm font-black uppercase tracking-wide text-white mb-2" data-i18n="manual.faq.q4.question">¿Qué pasa si un socio no acepta su deuda?</p>
-                    <p class="text-xs text-zinc-500" data-i18n="manual.faq.q4.answer">El sistema envía recordatorios automáticos. La evidencia queda registrada en la bóveda con hash verificable. La IA lleva el seguimiento.</p>
+                    <p class="text-xs text-zinc-500" data-i18n="manual.faq.q4.answer">Puedes registrar la deuda y las liquidaciones; la evidencia queda registrada en la bóveda.</p>
                 </div>
                 <div class="faq-item py-5">
                     <p class="text-sm font-black uppercase tracking-wide text-white mb-2" data-i18n="manual.faq.q5.question">¿Es gratuito?</p>

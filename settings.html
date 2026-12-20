@@ -4,7 +4,7 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Configuración Alpha | SplitGasto 2026</title>
-<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="engine/tailwind.css">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet"/>
 <link rel="stylesheet" href="engine/global.css"/>
@@ -263,7 +263,7 @@
         </div>
         <div class="flex-1">
           <p class="text-sm font-bold" data-i18n="settings.security">Seguridad Alpha</p>
-          <p class="text-xs opacity-40" data-i18n="settings.securitySub">Biometría, 2FA, AES-256</p>
+          <p class="text-xs opacity-40" data-i18n="settings.securitySub">Contraseña y sesión con token</p>
         </div>
         <span class="material-icons-round text-sm opacity-30">chevron_right</span>
       </div>
@@ -321,12 +321,16 @@
   <div class="glass p-4 text-center space-y-1">
     <p class="text-xs font-bold" style="color:var(--cyan)">SplitGasto 2026</p>
     <p class="text-xs opacity-30" data-i18n="settings.version">Alfa v4.31 · Compilación 2026.06.02</p>
-    <p class="text-xs opacity-20" data-i18n="settings.versionSub">Motor IA v2.6 · AES-256 · Extremo a Extremo</p>
+    <p class="text-xs opacity-20" data-i18n="settings.versionSub">Motor IA v2.6 · SplitGasto 2026</p>
   </div>
 
   <div>
     <p class="section-title" style="color:rgba(239,68,68,0.5)" data-i18n="settings.dangerZone">Zona de Riesgo</p>
     <div class="space-y-2">
+      <button class="danger-btn flex items-center gap-3" onclick="resendVerificationEmail()">
+        <span class="material-icons-round text-sm">mark_email_unread</span>
+        <span data-i18n="settings.resendVerification">Reenviar verificación de email</span>
+      </button>
       <button class="danger-btn flex items-center gap-3" onclick="doLogout()">
         <span class="material-icons-round text-sm">logout</span>
         <span data-i18n="settings.logout">Cerrar Sesión</span>
@@ -482,9 +486,57 @@ function doLogout() {
   setTimeout(() => SGRouter.navigate('landing'), 800);
 }
 
+/* ─── Reenviar verificación de email ─── */
+async function resendVerificationEmail() {
+  try {
+    const res = await SGApi.resendVerification();
+    SGRouter.showToast(res?.message || (res?.success ? 'Revisa tu email' : (res?.error || 'No se pudo enviar')), res?.success ? 'success' : 'error');
+  } catch (e) {
+    SGRouter.showToast(t('error.connection', null, 'Error de conexión'), 'error');
+  }
+}
+
 /* ─── Eliminar cuenta ─── */
 function confirmDelete() {
-  SGRouter.showToast(t('account.deleteContactSupport', null, 'Para eliminar la cuenta, contacta soporte'), 'warning');
+  const mid = 'delete-account-modal';
+  const existing = document.getElementById(mid); if (existing) existing.remove();
+  const m = document.createElement('div');
+  m.id = mid;
+  m.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.8);backdrop-filter:blur(8px)';
+  m.innerHTML = `<div style="background:#111;border:1px solid rgba(255,255,255,0.1);border-radius:24px;padding:24px;max-width:360px;width:90%">
+    <h3 style="font-size:15px;font-weight:800;margin-bottom:8px;text-align:center">${t('settings.deleteAccount', null, 'Eliminar Cuenta')}</h3>
+    <p style="font-size:12px;color:#999;margin-bottom:16px;text-align:center">${t('account.deleteConfirm', null, 'Se borrarán tus datos personales y dejarás de tener acceso. Esta acción no se puede deshacer. Escribe tu contraseña para confirmar.')}</p>
+    <input id="delete-account-password" type="password" autocomplete="current-password" placeholder="${t('auth.password', null, 'Contraseña')}"
+      style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:14px;color:white;padding:14px 16px;width:100%;font-size:0.9rem;font-weight:600;outline:none;margin-bottom:16px;box-sizing:border-box"/>
+    <div style="display:flex;gap:10px">
+      <button onclick="document.getElementById('${mid}').remove()" style="flex:1;padding:12px;border-radius:14px;border:1px solid rgba(255,255,255,0.1);background:transparent;color:#999;font-weight:700;font-size:13px;cursor:pointer">${t('common.cancel', null, 'Cancelar')}</button>
+      <button id="delete-account-submit" onclick="doDeleteAccount()" style="flex:1;padding:12px;border-radius:14px;border:none;background:#ef4444;color:#fff;font-weight:800;font-size:13px;cursor:pointer">${t('common.delete', null, 'Borrar')}</button>
+    </div>
+  </div>`;
+  document.body.appendChild(m);
+  setTimeout(() => document.getElementById('delete-account-password')?.focus(), 80);
+}
+
+async function doDeleteAccount() {
+  const input = document.getElementById('delete-account-password');
+  const pwd = input ? input.value : '';
+  if (!pwd) { input?.focus(); return; }
+  const btn = document.getElementById('delete-account-submit');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await SGApi.deleteAccount(pwd);
+    if (res && res.success) {
+      SGRouter.showToast(t('account.deleted', null, 'Cuenta eliminada'), 'success');
+      const m = document.getElementById('delete-account-modal'); if (m) m.remove();
+      setTimeout(() => { SGAuth.logout(); }, 700);
+    } else {
+      if (btn) btn.disabled = false;
+      SGRouter.showToast(res?.error || t('account.deleteError', null, 'No se pudo eliminar la cuenta'), 'error');
+    }
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    SGRouter.showToast(t('error.connection', null, 'Error de conexión'), 'error');
+  }
 }
 
 /* ─── Inicialización ─── */

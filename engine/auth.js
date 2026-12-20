@@ -139,8 +139,13 @@ const SGAuth = (function(){
         if (code) {
             const join = await joinGroup(groupId, code);
             if (!join.success) {
+                // Si falta verificar el email, guardar la invitación para reintentar tras verificarlo
+                if (String(join.error || '').toLowerCase().includes('verificar')) {
+                    try { localStorage.setItem('sg_pending_invite', JSON.stringify({ groupId: groupId || '', code, savedAt: Date.now() })); } catch {}
+                }
                 return { ...reg, joinWarning: join.error || 'No se pudo unir al grupo' };
             }
+            try { localStorage.removeItem('sg_pending_invite'); } catch {}
             return { ...reg, joinedGroup: groupId || true };
         }
         return reg;

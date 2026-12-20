@@ -4,11 +4,12 @@
  * Versión cache:v4.31
  */
 
-const CACHE_NAME = 'splitgasto-v4.31-2026';
+const CACHE_NAME = 'splitgasto-v4.32-2026';
 const STATIC_ASSETS = [
     // Engine
     'engine/router.js',
     'engine/global.css',
+    'engine/tailwind.css',
     'engine/audio.js',
     'engine/desktop-fix.js',
     'engine/auth.js',
