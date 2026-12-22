@@ -59,11 +59,17 @@ export default {
         const autoSubmitted = (message.headers.get("auto-submitted") || "").toLowerCase();
         const precedence = (message.headers.get("precedence") || "").toLowerCase();
         const fromAddress = String(message.from || "").toLowerCase();
+        const toAddress = String(message.to || "").toLowerCase();
+        const subjectHeader = message.headers.get("subject") || "";
         const isAutomated = (autoSubmitted && autoSubmitted !== "no") ||
             ["bulk", "list", "junk"].includes(precedence) ||
             /^(mailer-daemon|postmaster|noreply|no-reply)@/.test(fromAddress);
+        // Solo se procesan correos dirigidos a direcciones de soporte o con asunto relacionado
+        const supportRecipients = ["soporte@splitgasto.com", "support@splitgasto.com", "hola@splitgasto.com", "contacto@splitgasto.com"];
+        const isExpectedMessage = supportRecipients.includes(toAddress) ||
+            /(soporte|splitgasto|ayuda|problema|error|cuenta|factura|pago)/i.test(subjectHeader);
 
-        if (!isAutomated) {
+        if (!isAutomated && isExpectedMessage) {
             try {
                 await message.forward("reciborapido777@gmail.com");
                 console.log("[Email] Reenviado a Gmail");
@@ -71,12 +77,12 @@ export default {
                 console.error("[Email] Error reenviando:", err);
             }
         } else {
-            console.log("[Email] Mensaje automático: no se reenvía");
+            console.log("[Email] Correo automático o no relacionado con soporte: se ignora");
+            return;
         }
 
         try {
-            if (isAutomated) return;
-            const subject = message.headers.get("subject") || "Soporte SplitGasto";
+            const subject = subjectHeader || "Soporte SplitGasto";
 
             const emailRes = await fetch('https://api.resend.com/emails', {
                 method: 'POST',
@@ -264,39 +270,136 @@ function equalShareCentsForMembers(memberList, totalCents) {
 // ═══════════════════════════════════════════════════════════════════════
 // Password Hashing & Verification — Anti-Timing Attacks con Web Crypto API
 // ═══════════════════════════════════════════════════════════════════════
-async function hashPassword(password) {
+// Cloudflare limita PBKDF2 a 100.000 iteraciones en WebCrypto. Para reforzar el hash sin
+// cambiar de algoritmo, las versiones nuevas (v2) aplican HMAC-SHA256(password, JWT_SECRET)
+// antes de PBKDF2: un atacante con la base de datos necesita también el secreto del Worker.
+async function pepperPassword(password, env) {
+    const secret = env && env.JWT_SECRET;
+    if (!secret) return null;
     const enc = new TextEncoder();
-    const salt = crypto.getRandomValues(new Uint8Array(16));
     const key = await crypto.subtle.importKey(
-        'raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']
+        'raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+    );
+    const sig = await crypto.subtle.sign('HMAC', key, enc.encode(password));
+    return btoa(String.fromCharCode(...new Uint8Array(sig)));
+}
+
+async function pbkdf2Hash(input, salt) {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+        'raw', enc.encode(input), 'PBKDF2', false, ['deriveBits']
     );
     const bits = await crypto.subtle.deriveBits(
         { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256
     );
+    return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
+
+async function hashPassword(password, env) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
     const saltB64 = btoa(String.fromCharCode(...salt));
-    const hashB64 = btoa(String.fromCharCode(...new Uint8Array(bits)));
+    const peppered = await pepperPassword(password, env);
+    if (peppered) {
+        const hashB64 = await pbkdf2Hash(peppered, salt);
+        return `v2:${saltB64}:${hashB64}`;
+    }
+    const hashB64 = await pbkdf2Hash(password, salt);
     return `${saltB64}:${hashB64}`;
 }
 
-async function verifyPassword(password, storedHash) {
+async function verifyPassword(password, storedHash, env) {
     try {
-        const [saltB64, hashB64] = storedHash.split(':');
+        let version = 'v1';
+        let saltB64, hashB64;
+        if (storedHash.startsWith('v2:')) {
+            version = 'v2';
+            [, saltB64, hashB64] = storedHash.split(':');
+        } else {
+            [saltB64, hashB64] = storedHash.split(':');
+        }
         if (!saltB64 || !hashB64) return false;
-        const enc = new TextEncoder();
         const salt = Uint8Array.from(atob(saltB64), c => c.charCodeAt(0));
-        const key = await crypto.subtle.importKey(
-            'raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']
-        );
-        const bits = await crypto.subtle.deriveBits(
-            { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256
-        );
-        const computedB64 = btoa(String.fromCharCode(...new Uint8Array(bits)));
-
+        let input = password;
+        if (version === 'v2') {
+            const peppered = await pepperPassword(password, env);
+            if (!peppered) return false;
+            input = peppered;
+        }
+        const computedB64 = await pbkdf2Hash(input, salt);
+        const enc = new TextEncoder();
         const a = enc.encode(computedB64);
         const b = enc.encode(hashB64);
         if (a.length !== b.length) return false;
         return crypto.subtle.timingSafeEqual(a, b);
     } catch { return false; }
+}
+
+async function sendTransactionalEmail(env, { to, subject, text, replyTo }) {
+    if (!env.RESEND_API_KEY) return false;
+    try {
+        const payload = {
+            from: 'SplitGasto <noreply@splitgasto.com>',
+            to: [to],
+            subject,
+            text,
+        };
+        if (replyTo) payload.reply_to = replyTo;
+        const res = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${env.RESEND_API_KEY}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(payload),
+        });
+        return res.ok;
+    } catch (err) {
+        console.error('[Email] Error enviando:', err.message);
+        return false;
+    }
+}
+
+async function issueEmailVerification(env, userId, email, request) {
+    if (!env.SPLITGASTO_CACHE) return false;
+    try {
+        const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
+        await env.SPLITGASTO_CACHE.put(`verify_email:${token}`, userId, { expirationTtl: 86400 });
+        await env.SPLITGASTO_CACHE.put(`email_unverified:${userId}`, '1');
+        const origin = env.APP_URL || new URL(request.url).origin;
+        const link = `${origin}/api/auth/verify-email?token=${token}`;
+        return await sendTransactionalEmail(env, {
+            to: email,
+            subject: 'Verifica tu email — SplitGasto',
+            text: `Confirma tu email para poder unirte a grupos en SplitGasto:\n\n${link}\n\nEl enlace caduca en 24 horas. Si no creaste esta cuenta, ignora este email.`
+        });
+    } catch (err) {
+        console.error('[Verify] Error:', err.message);
+        return false;
+    }
+}
+
+async function isEmailVerified(env, userId) {
+    if (!env.SPLITGASTO_CACHE) return true;
+    try {
+        return !(await env.SPLITGASTO_CACHE.get(`email_unverified:${userId}`));
+    } catch { return true; }
+}
+
+async function createInviteCode(env, groupId, createdBy) {
+    if (!env.SPLITGASTO_CACHE) return null;
+    let code = '';
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const candidate = generateInviteCode();
+        const existing = await env.SPLITGASTO_CACHE.get('invite:' + candidate);
+        if (!existing) { code = candidate; break; }
+    }
+    if (!code) return null;
+    await env.SPLITGASTO_CACHE.put(
+        'invite:' + code,
+        JSON.stringify({ groupId, createdBy, createdAt: new Date().toISOString() }),
+        { expirationTtl: 7 * 24 * 3600 }
+    );
+    return code;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -455,7 +558,7 @@ async function handleAuth(request, env, path) {
         if (existing) return jsonResponse({ error: 'Este email ya está registrado' }, 409, request);
 
         const id = crypto.randomUUID();
-        const hashedPassword = await hashPassword(password);
+        const hashedPassword = await hashPassword(password, env);
 
         try {
             await env.SPLITGASTO_DB.prepare(
@@ -468,7 +571,10 @@ async function handleAuth(request, env, path) {
             throw dbErr;
         }
 
-        // PARCHE 2: Auto-join removido con éxito del flujo de registro anónimo.
+        // Verificación de email: se marca como no verificado y se envía enlace (si hay Resend)
+        if (env.RESEND_API_KEY) {
+            await issueEmailVerification(env, id, normalizedEmail, request);
+        }
 
         const token = await signJWT({ userId: id, email: normalizedEmail }, env);
         return jsonResponse({ success: true, token, user: { id, name: name.trim(), email: normalizedEmail } }, 201, request);
@@ -486,12 +592,19 @@ async function handleAuth(request, env, path) {
         ).bind(normalizedEmail).first();
         if (!user) {
             // Mismo coste de verificación que con un usuario existente (evita distinguir cuentas por tiempo)
-            await verifyPassword(password, 'ElfImbZIgRx2qxR5WVOU6w==:mMAoHizEk0r1A0sDK7eTV9qehJ9+pz9+piba1AgpYZk=');
+            await verifyPassword(password, 'ElfImbZIgRx2qxR5WVOU6w==:mMAoHizEk0r1A0sDK7eTV9qehJ9+pz9+piba1AgpYZk=', env);
             return jsonResponse({ error: 'Email o contraseña incorrectos' }, 401, request);
         }
 
         if (!user.password_hash) return jsonResponse({ error: 'Email o contraseña incorrectos' }, 401, request);
-        const validPassword = await verifyPassword(password, user.password_hash);
+        const validPassword = await verifyPassword(password, user.password_hash, env);
+        if (validPassword && !String(user.password_hash).startsWith('v2:') && env.JWT_SECRET) {
+            // Migración transparente del hash antiguo a v2 (con pepper) al iniciar sesión
+            try {
+                const upgraded = await hashPassword(password, env);
+                await env.SPLITGASTO_DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(upgraded, user.id).run();
+            } catch (err) { console.error('[Auth] No se pudo migrar hash:', err.message); }
+        }
         if (!validPassword) {
             // Incrementar rate limit SOLO en fallo
             if (env.SPLITGASTO_CACHE) {
@@ -514,6 +627,116 @@ async function handleAuth(request, env, path) {
 
         const token = await signJWT({ userId: user.id, email: normalizedEmail }, env);
         return jsonResponse({ success: true, token, user: { id: user.id, name: user.name, email: normalizedEmail } }, 200, request);
+    }
+
+    if (path === '/api/auth/verify-email' && method === 'GET') {
+        const url = new URL(request.url);
+        const token = url.searchParams.get('token') || '';
+        const origin = env.APP_URL || url.origin;
+        if (!token || !env.SPLITGASTO_CACHE) {
+            return Response.redirect(`${origin}/auth-login.html?verified=0`, 302);
+        }
+        const userId = await env.SPLITGASTO_CACHE.get(`verify_email:${token}`);
+        if (!userId) {
+            return Response.redirect(`${origin}/auth-login.html?verified=0`, 302);
+        }
+        await env.SPLITGASTO_CACHE.delete(`verify_email:${token}`);
+        await env.SPLITGASTO_CACHE.delete(`email_unverified:${userId}`);
+        return Response.redirect(`${origin}/auth-login.html?verified=1`, 302);
+    }
+
+    if (path === '/api/auth/resend-verification' && method === 'POST') {
+        const { error, user: verifyUser } = await requireAuth(request, env);
+        if (error) return error;
+        if (await isEmailVerified(env, verifyUser.userId)) {
+            return jsonResponse({ success: true, message: 'Tu email ya está verificado' }, 200, request);
+        }
+        const currentUser = await env.SPLITGASTO_DB.prepare(
+            'SELECT email FROM users WHERE id = ?'
+        ).bind(verifyUser.userId).first();
+        if (!currentUser) return jsonResponse({ error: 'Usuario no encontrado' }, 404, request);
+        await issueEmailVerification(env, verifyUser.userId, currentUser.email, request);
+        return jsonResponse({ success: true, message: 'Si tu email no está verificado, recibirás un enlace' }, 200, request);
+    }
+
+    if (path === '/api/auth/account' && method === 'DELETE') {
+        let body = {};
+        try { body = await request.json(); } catch { return jsonResponse({ error: 'Body JSON inválido' }, 400, request); }
+        const { password } = body;
+        if (!password) return jsonResponse({ error: 'Contraseña requerida para eliminar la cuenta' }, 400, request);
+        const { error: delAuthErr, user: delAuthUser } = await requireAuth(request, env);
+        if (delAuthErr) return delAuthErr;
+        const accountUser = await env.SPLITGASTO_DB.prepare(
+            'SELECT id, email, password_hash FROM users WHERE id = ?'
+        ).bind(delAuthUser.userId).first();
+        if (!accountUser) return jsonResponse({ error: 'Usuario no encontrado' }, 404, request);
+        if (accountUser.password_hash) {
+            const okPwd = await verifyPassword(password, accountUser.password_hash, env);
+            if (!okPwd) return jsonResponse({ error: 'Contraseña incorrecta' }, 403, request);
+        }
+
+        // Cancelar suscripción de Stripe si existe (mejor esfuerzo)
+        try {
+            const activeSub = await env.SPLITGASTO_DB.prepare(
+                "SELECT subscription_id, provider, status FROM user_subscriptions WHERE user_id = ? AND status IN ('active','trialing','past_due')"
+            ).bind(accountUser.id).first();
+            if (activeSub && activeSub.provider === 'stripe' && env.STRIPE_SECRET_KEY) {
+                await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(activeSub.subscription_id)}`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': `Bearer ${env.STRIPE_SECRET_KEY}` },
+                }).catch(() => {});
+            }
+        } catch (err) { console.error('[AccountDelete] Stripe:', err.message); }
+
+        // Grupos en los que es el único miembro: borrar el grupo y todo su contenido
+        const memberships = await env.SPLITGASTO_DB.prepare(
+            'SELECT group_id, role FROM group_members WHERE user_id = ?'
+        ).bind(accountUser.id).all();
+        for (const m of (memberships.results || [])) {
+            const others = await env.SPLITGASTO_DB.prepare(
+                'SELECT COUNT(*) AS cnt FROM group_members WHERE group_id = ? AND user_id != ?'
+            ).bind(m.group_id, accountUser.id).first();
+            if (!others || others.cnt === 0) {
+                await env.SPLITGASTO_DB.batch([
+                    env.SPLITGASTO_DB.prepare('DELETE FROM expense_splits WHERE expense_id IN (SELECT id FROM expenses WHERE group_id = ?)').bind(m.group_id),
+                    env.SPLITGASTO_DB.prepare('DELETE FROM expenses WHERE group_id = ?').bind(m.group_id),
+                    env.SPLITGASTO_DB.prepare('DELETE FROM settlements WHERE group_id = ?').bind(m.group_id),
+                    env.SPLITGASTO_DB.prepare('DELETE FROM recurring_expenses WHERE group_id = ?').bind(m.group_id),
+                    env.SPLITGASTO_DB.prepare('DELETE FROM group_members WHERE group_id = ?').bind(m.group_id),
+                    env.SPLITGASTO_DB.prepare('DELETE FROM groups WHERE id = ?').bind(m.group_id),
+                ]);
+            } else if (m.role === 'admin') {
+                // Traspasar admin al siguiente miembro para que el grupo no quede sin administrador
+                const nextMember = await env.SPLITGASTO_DB.prepare(
+                    'SELECT user_id FROM group_members WHERE group_id = ? AND user_id != ? ORDER BY user_id ASC LIMIT 1'
+                ).bind(m.group_id, accountUser.id).first();
+                if (nextMember) {
+                    await env.SPLITGASTO_DB.prepare(
+                        "UPDATE group_members SET role = 'admin' WHERE group_id = ? AND user_id = ?"
+                    ).bind(m.group_id, nextMember.user_id).run();
+                    await env.SPLITGASTO_DB.prepare(
+                        'UPDATE groups SET created_by = ? WHERE id = ? AND created_by = ?'
+                    ).bind(nextMember.user_id, m.group_id, accountUser.id).run();
+                }
+            }
+        }
+
+        // Eliminar datos personales y pseudonimizar la fila histórica para no romper balances ajenos
+        await env.SPLITGASTO_DB.batch([
+            env.SPLITGASTO_DB.prepare('DELETE FROM notifications WHERE user_id = ?').bind(accountUser.id),
+            env.SPLITGASTO_DB.prepare('DELETE FROM user_subscriptions WHERE user_id = ?').bind(accountUser.id),
+            env.SPLITGASTO_DB.prepare('DELETE FROM user_trials WHERE user_id = ?').bind(accountUser.id),
+        ]);
+        await env.SPLITGASTO_DB.prepare(
+            "UPDATE users SET name = 'Usuario eliminado', email = ?, password_hash = '!', avatar_url = '' WHERE id = ?"
+        ).bind(`deleted+${accountUser.id}@eliminado.invalid`, accountUser.id).run();
+        try { if (env.SPLITGASTO_CACHE) {
+            await env.SPLITGASTO_CACHE.delete(`db:profile:${accountUser.id}`);
+            await env.SPLITGASTO_CACHE.delete(`db:groups:${accountUser.id}`);
+            await env.SPLITGASTO_CACHE.delete(`email_unverified:${accountUser.id}`);
+        } } catch {}
+        await revokeUserTokens(env, accountUser.id);
+        return jsonResponse({ success: true, message: 'Cuenta eliminada' }, 200, request);
     }
 
     if (path === '/api/auth/logout' && method === 'POST') {
@@ -550,10 +773,10 @@ async function handleAuth(request, env, path) {
         ).bind(authUser.userId).first();
         if (!user || !user.password_hash) return jsonResponse({ error: 'Cuenta sin contraseña' }, 400, request);
 
-        const validPassword = await verifyPassword(currentPassword, user.password_hash);
+        const validPassword = await verifyPassword(currentPassword, user.password_hash, env);
         if (!validPassword) return jsonResponse({ error: 'Contraseña actual incorrecta' }, 401, request);
 
-        const hashedNewPassword = await hashPassword(newPassword);
+        const hashedNewPassword = await hashPassword(newPassword, env);
         await env.SPLITGASTO_DB.prepare(
             'UPDATE users SET password_hash = ? WHERE id = ?'
         ).bind(hashedNewPassword, authUser.userId).run();
@@ -667,7 +890,7 @@ async function handleAuth(request, env, path) {
             return jsonResponse({ error: 'Código expirado' }, 400, request);
         }
 
-        const hashedPassword = await hashPassword(newPassword);
+        const hashedPassword = await hashPassword(newPassword, env);
         await env.SPLITGASTO_DB.prepare(
             'UPDATE users SET password_hash = ? WHERE id = ?'
         ).bind(hashedPassword, resolvedUserId).run();
@@ -1408,6 +1631,9 @@ async function handleDatabase(request, env, path) {
         }
         const targetGroupId = invite.groupId;
 
+        if (!(await isEmailVerified(env, authUser.userId))) {
+            return jsonResponse({ error: 'Debes verificar tu email antes de unirte a un grupo' }, 403, request);
+        }
         const group = await env.SPLITGASTO_DB.prepare(
             'SELECT id FROM groups WHERE id = ?'
         ).bind(targetGroupId).first();
@@ -1463,19 +1689,22 @@ async function handleDatabase(request, env, path) {
 
         if (Array.isArray(members) && members.length > 0) {
             for (const member of members) {
-                let memberId = null;
+                let memberUser = null;
                 if (typeof member === 'string' && member.includes('@')) {
-                    const user = await env.SPLITGASTO_DB.prepare(
-                        'SELECT id FROM users WHERE LOWER(email) = ?'
+                    memberUser = await env.SPLITGASTO_DB.prepare(
+                        'SELECT id, email FROM users WHERE LOWER(email) = ?'
                     ).bind(member.toLowerCase().trim()).first();
-                    if (user) memberId = user.id;
                 } else {
-                    const exists = await env.SPLITGASTO_DB.prepare(
-                        'SELECT id FROM users WHERE id = ?'
+                    memberUser = await env.SPLITGASTO_DB.prepare(
+                        'SELECT id, email FROM users WHERE id = ?'
                     ).bind(member).first();
-                    if (exists) memberId = member;
                 }
+                const memberId = memberUser && memberUser.id;
                 if (memberId && memberId !== userId) {
+                    if (!(await isEmailVerified(env, memberId))) {
+                        await issueEmailVerification(env, memberId, memberUser.email, request);
+                        continue;
+                    }
                     try {
                         await env.SPLITGASTO_DB.prepare(
                             'INSERT OR IGNORE INTO group_members (group_id, user_id, role) VALUES (?, ?, ?)'
@@ -1563,29 +1792,57 @@ async function handleDatabase(request, env, path) {
 
         if (membership.role !== 'admin') return jsonResponse({ error: 'Solo el admin puede añadir miembros' }, 403, request);
 
+        // Respuesta uniforme exista o no la cuenta (evita enumerar emails registrados)
+        const uniformInviteResponse = () => jsonResponse({ success: true, message: 'Invitación procesada' }, 201, request);
+        const origin = env.APP_URL || new URL(request.url).origin;
+
         let actualMemberUserId = memberUserId;
         if (!actualMemberUserId && emailInput) {
             const normalizedMemberEmail = String(emailInput).toLowerCase().trim();
             if (!isValidEmail(normalizedMemberEmail)) return jsonResponse({ error: 'Email inválido' }, 400, request);
             const user = await env.SPLITGASTO_DB.prepare(
-                'SELECT id FROM users WHERE LOWER(email) = ?'
+                'SELECT id, name FROM users WHERE LOWER(email) = ?'
             ).bind(normalizedMemberEmail).first();
 
             if (!user) {
-                return jsonResponse({
-                    success: false,
-                    exists: false,
-                    email: normalizedMemberEmail,
-                    message: 'Usuario no registrado. Envía una invitación para unirse al grupo.'
-                }, 200, request);
+                // No registrado: se crea código de invitación y se envía por email
+                const code = await createInviteCode(env, groupId, authUser.userId);
+                if (code) {
+                    const link = `${origin}/auth-register.html?inviteCode=${code}&inviteEmail=${encodeURIComponent(normalizedMemberEmail)}`;
+                    await sendTransactionalEmail(env, {
+                        to: normalizedMemberEmail,
+                        subject: 'Te han invitado a un grupo en SplitGasto',
+                        text: `Te han invitado a unirte a un grupo en SplitGasto. Crea tu cuenta con este enlace y entrarás automáticamente:\n\n${link}\n\nEl enlace caduca en 7 días.`
+                    });
+                }
+                return uniformInviteResponse();
             }
-
+            if (!(await isEmailVerified(env, user.id))) {
+                await issueEmailVerification(env, user.id, normalizedMemberEmail, request);
+                return uniformInviteResponse();
+            }
             actualMemberUserId = user.id;
+            const gRow = await env.SPLITGASTO_DB.prepare('SELECT name FROM groups WHERE id = ?').bind(groupId).first();
+            await sendTransactionalEmail(env, {
+                to: normalizedMemberEmail,
+                subject: 'Te han añadido a un grupo en SplitGasto',
+                text: `Te han añadido al grupo "${gRow?.name || 'SplitGasto'}" en SplitGasto. Abre la app para ver los gastos.`
+            });
         } else if (actualMemberUserId) {
-            const userExists = await env.SPLITGASTO_DB.prepare(
-                'SELECT id FROM users WHERE id = ?'
+            const memberUser = await env.SPLITGASTO_DB.prepare(
+                'SELECT id, email FROM users WHERE id = ?'
             ).bind(actualMemberUserId).first();
-            if (!userExists) return jsonResponse({ error: 'Usuario no encontrado' }, 404, request);
+            if (!memberUser) return uniformInviteResponse();
+            if (!(await isEmailVerified(env, memberUser.id))) {
+                await issueEmailVerification(env, memberUser.id, memberUser.email, request);
+                return uniformInviteResponse();
+            }
+            const gRow = await env.SPLITGASTO_DB.prepare('SELECT name FROM groups WHERE id = ?').bind(groupId).first();
+            await sendTransactionalEmail(env, {
+                to: memberUser.email,
+                subject: 'Te han añadido a un grupo en SplitGasto',
+                text: `Te han añadido al grupo "${gRow?.name || 'SplitGasto'}" en SplitGasto. Abre la app para ver los gastos.`
+            });
         }
 
         await env.SPLITGASTO_DB.prepare(
@@ -1596,7 +1853,7 @@ async function handleDatabase(request, env, path) {
         try { await env.SPLITGASTO_CACHE?.delete(`db:groups:${actualMemberUserId}`); } catch {}
         try { await env.SPLITGASTO_CACHE?.delete(`db:balances:${groupId}`); } catch {}
 
-        return jsonResponse({ success: true, message: 'Miembro añadido' }, 201, request);
+        return jsonResponse({ success: true, message: 'Invitación procesada' }, 201, request);
     }
 
     // ── PROFILE ────────────────────────────────────────────────────────
@@ -2414,12 +2671,12 @@ function setSecurityHeaders(headers) {
     headers.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self)');
     headers.set('Content-Security-Policy',
         "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com https://embed.tawk.to; " +
+        "script-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com; " +
         "worker-src 'self' blob:; " +
-        "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://fonts.googleapis.com https://fonts.gstatic.com https://embed.tawk.to; " +
-        "font-src 'self' https://fonts.gstatic.com https://embed.tawk.to; " +
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com; " +
+        "font-src 'self' https://fonts.gstatic.com; " +
         "img-src 'self' data: blob: https:; " +
-        "connect-src 'self' blob: https://splitgasto.com https://*.splitgasto-2026.pages.dev https://*.reciborapido777.workers.dev https://api.dicebear.com https://*.tawk.to wss://*.tawk.to; " +
+        "connect-src 'self' blob: https://splitgasto.com https://*.splitgasto-2026.pages.dev https://*.reciborapido777.workers.dev https://api.dicebear.com; " +
         "frame-ancestors 'none';"
     );
     headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');

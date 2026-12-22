@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Soporte Alpha | SplitGasto 2026</title>
 <link rel="stylesheet" href="engine/global.css">
-<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="engine/tailwind.css">
 <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;700;800&family=Space+Grotesk:wght@500;700;900&display=swap');
@@ -171,7 +171,7 @@ body{ background:#000;color:#fff;font-family:'Plus Jakarta Sans',sans-serif;marg
           <span class="material-icons-round faq-icon text-zinc-600 shrink-0">add</span>
         </div>
         <div class="faq-answer">
-          <p class="text-xs text-zinc-500 pt-3 leading-relaxed">Sí. Desde la pantalla del grupo, toca el icono de añadir socio. Puedes invitar por correo, enlace QR o código de referido de 6 dígitos.</p>
+          <p class="text-xs text-zinc-500 pt-3 leading-relaxed">Sí. Desde la pantalla del grupo, toca el icono de añadir participante e invita por correo; se envía un enlace con código de invitación o se añade si ya tienes cuenta verificada.</p>
         </div>
       </div>
       <div class="faq-item py-4" onclick="toggleFAQ(this)" data-tags="seguridad datos privacidad">
@@ -180,7 +180,7 @@ body{ background:#000;color:#fff;font-family:'Plus Jakarta Sans',sans-serif;marg
           <span class="material-icons-round faq-icon text-zinc-600 shrink-0">add</span>
         </div>
         <div class="faq-answer">
-          <p class="text-xs text-zinc-500 pt-3 leading-relaxed">Sí. Cifrado AES-256 en reposo y TLS 1.3 en tránsito. Todos los tickets se almacenan con hash verificable. Cumplimiento total con GDPR europeo.</p>
+          <p class="text-xs text-zinc-500 pt-3 leading-relaxed">Sí. El tráfico viaja cifrado con HTTPS/TLS y los datos se alojan en la infraestructura de Cloudflare. Puedes eliminar tu cuenta y tus datos desde Ajustes.</p>
         </div>
       </div>
       <div class="faq-item py-4" onclick="toggleFAQ(this)" data-tags="pago moneda divisa internacional">
@@ -189,7 +189,7 @@ body{ background:#000;color:#fff;font-family:'Plus Jakarta Sans',sans-serif;marg
           <span class="material-icons-round faq-icon text-zinc-600 shrink-0">add</span>
         </div>
         <div class="faq-answer">
-          <p class="text-xs text-zinc-500 pt-3 leading-relaxed">Sí. El modo viaje convierte automáticamente usando el tipo de cambio en tiempo real. Soporta más de 170 divisas globales con actualización cada 15 minutos.</p>
+          <p class="text-xs text-zinc-500 pt-3 leading-relaxed">Sí. Cada grupo elige su moneda entre las 9 disponibles (EUR, USD, GBP, MXN, ARS, CLP, COP, PEN y BRL). No incluye conversión automática entre divisas.</p>
         </div>
       </div>
       <div class="faq-item py-4" onclick="toggleFAQ(this)" data-tags="cuenta premium elite membresia">

@@ -261,6 +261,27 @@ const SGApi = (function(){
         });
     }
 
+    async function changePassword(currentPassword, newPassword) {
+        return request('/api/auth/change-password', {
+            method: 'POST',
+            body: JSON.stringify({ currentPassword, newPassword })
+        });
+    }
+
+    async function deleteAccount(password) {
+        return request('/api/auth/account', {
+            method: 'DELETE',
+            body: JSON.stringify({ password })
+        });
+    }
+
+    async function resendVerification() {
+        return request('/api/auth/resend-verification', {
+            method: 'POST',
+            body: JSON.stringify({})
+        });
+    }
+
     async function createStripePortal(returnUrl) {
         return request('/api/payments/portal', {
             method: 'POST',
@@ -295,7 +316,10 @@ const SGApi = (function(){
         aiChat, aiClassify, aiScanTicket, aiSummary,
         health,
         createStripeCheckout,
-        createStripePortal
+        createStripePortal,
+        deleteAccount,
+        resendVerification,
+        changePassword
     };  
 
 })();

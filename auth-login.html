@@ -6,7 +6,7 @@
     <title>Login Alpha | SplitGasto 2026</title>
     
     <link rel="stylesheet" href="engine/global.css">
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="engine/tailwind.css">
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
     
     <style>
@@ -333,5 +333,40 @@
     }
     </script>
 </div>
+
+<script>
+/* verifiedToast */
+async function retryPendingInvite() {
+  try {
+    const raw = localStorage.getItem('sg_pending_invite');
+    if (!raw) return false;
+    const pending = JSON.parse(raw);
+    if (!pending || !pending.code || Date.now() - (pending.savedAt || 0) > 7 * 24 * 3600 * 1000) {
+      localStorage.removeItem('sg_pending_invite');
+      return false;
+    }
+    if (!window.SGAuth || !SGAuth.isLoggedIn()) return false;
+    const join = await SGAuth.joinGroup(pending.groupId, pending.code);
+    if (join && join.success) {
+      localStorage.removeItem('sg_pending_invite');
+      SGRouter.showToast('Te has unido al grupo ✓', 'success');
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+document.addEventListener('DOMContentLoaded', async () => {
+  const vp = new URLSearchParams(window.location.search).get('verified');
+  if (vp === '1') {
+    if (window.SGRouter) SGRouter.showToast('Email verificado ✓', 'success');
+    const joined = await retryPendingInvite();
+    if (joined) setTimeout(() => SGRouter.navigate('dashboard'), 900);
+  } else if (vp === '0' && window.SGRouter) {
+    SGRouter.showToast('Enlace de verificación inválido o caducado', 'error');
+  } else if (window.SGAuth && SGAuth.isLoggedIn()) {
+    retryPendingInvite();
+  }
+});
+</script>
 </body>
 </html>

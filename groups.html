@@ -6,7 +6,7 @@
     <title>Mis Grupos | SplitGasto 2026</title>
     
     <link rel="stylesheet" href="engine/global.css">
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="engine/tailwind.css">
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;700;800&family=Space+Grotesk:wght@500;700;900&display=swap" rel="stylesheet">
@@ -428,16 +428,13 @@ function inviteMember(groupId, groupName) {
             const res = await SGApi.addGroupMemberByEmail(groupId, email);
             _closeModal(modalId);
             if (res && res.success) {
-                SGRouter.showToast('Participante añadido ✓', 'success');
+                SGRouter.showToast('Invitación procesada ✓', 'success');
                 // FIX D1 Read Replication: purgar cache ANTES de recargar
                 try { await fetch('/api/db/purge-cache', { method: 'POST', headers: { 'Authorization': `Bearer ${SGAuth.getToken()}` } }); } catch {}
                 // Marcar para que split.html sepa que debe recargar miembros
                 try { sessionStorage.setItem('sg_member_added', Date.now()); } catch {}
                 // Delay mayor para que D1 propague el cambio (replicación eventual ~800ms)
                 setTimeout(() => loadGroups(), 900);
-            } else if (res && res.exists === false) {
-                // CORREGIDO: Usuario no registrado → redirigir a invite con parámetros
-                window.location.href = 'invite.html?email=' + encodeURIComponent(res.email) + '&groupId=' + encodeURIComponent(groupId);
             } else {
                 SGRouter.showToast(res?.error || 'Error al invitar', 'error');
             }
